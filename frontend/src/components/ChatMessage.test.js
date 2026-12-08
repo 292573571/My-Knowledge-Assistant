@@ -4,11 +4,17 @@ import { describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   submitFeedback: vi.fn(),
-  createWikiPage: vi.fn()
+  createWikiPage: vi.fn(),
+  requestChatDraft: vi.fn(),
+  fetchWikiDraftTask: vi.fn()
 }))
 
 vi.mock('../api/chatFeedbackApi', () => ({ submitMessageFeedback: mocks.submitFeedback }))
-vi.mock('../api/wikiPageApi', () => ({ createWikiPage: mocks.createWikiPage }))
+vi.mock('../api/wikiPageApi', () => ({
+  createWikiPage: mocks.createWikiPage,
+  requestChatDraft: mocks.requestChatDraft,
+  fetchWikiDraftTask: mocks.fetchWikiDraftTask
+}))
 
 import ChatMessage from './ChatMessage.vue'
 
@@ -81,5 +87,28 @@ describe('ChatMessage 反馈', () => {
     await flushPromises()
 
     expect(mocks.submitFeedback).toHaveBeenCalledWith(889, 'session-1', 1, '')
+  })
+})
+
+describe('ChatMessage AI 整理为知识页', () => {
+  it('提交问答生成任务，成功后 emit wiki-draft-ready 带 CHAT 溯源', async () => {
+    mocks.requestChatDraft.mockResolvedValue({ taskId: 'task-1' })
+    mocks.fetchWikiDraftTask.mockResolvedValue({ status: 'SUCCEEDED', title: '结构化笔记', contentMd: '## 摘要\n内容' })
+    const wrapper = mountMessage({}, { question: '什么是 pgvector？' })
+
+    const buttons = wrapper.findAll('.message-action')
+    const aiButton = buttons.find(b => b.text().includes('AI 整理'))
+    await aiButton.trigger('click')
+    await flushPromises()
+
+    expect(mocks.requestChatDraft).toHaveBeenCalledWith('ws-1', '什么是 pgvector？', '这是一个有帮助的回答。', ['guide.md'])
+    const drafts = wrapper.emitted('wiki-draft-ready')
+    expect(drafts).toHaveLength(1)
+    expect(drafts[0][0]).toMatchObject({ title: '结构化笔记', sourceType: 'CHAT', sourceRef: '457' })
+  })
+
+  it('流式中的消息不渲染 AI 整理按钮', () => {
+    const wrapper = mountMessage({}, { streaming: true })
+    expect(wrapper.findAll('.message-action').some(b => b.text().includes('AI 整理'))).toBe(false)
   })
 })

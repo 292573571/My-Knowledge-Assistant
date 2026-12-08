@@ -27,15 +27,17 @@ public class WikiPageController {
     private final WikiImportTaskService importTaskService;
     private final WikiPageExportService exportService;
     private final WikiDraftTaskService draftTaskService;
+    private final WikiLintService lintService;
 
     public WikiPageController(WikiPageService wikiPageService, WorkspaceService workspaceService,
                               WikiImportTaskService importTaskService, WikiPageExportService exportService,
-                              WikiDraftTaskService draftTaskService) {
+                              WikiDraftTaskService draftTaskService, WikiLintService lintService) {
         this.wikiPageService = wikiPageService;
         this.workspaceService = workspaceService;
         this.importTaskService = importTaskService;
         this.exportService = exportService;
         this.draftTaskService = draftTaskService;
+        this.lintService = lintService;
     }
 
     /** 文档 → 笔记 AI 沉淀：受理异步任务，前端轮询 GET /draft/{taskId}。 */
@@ -48,6 +50,35 @@ public class WikiPageController {
         String taskId = draftTaskService.submit(user, workspaceId,
                 body == null ? null : body.get("documentId"));
         return java.util.Map.of("taskId", taskId);
+    }
+
+    /**
+     * 问答 → 笔记 AI 沉淀（LLM Wiki 的 Query 好答案回填）：受理异步任务，
+     * 前端轮询 GET /draft/{taskId}，成功后拿草稿填入 wiki 编辑器。
+     */
+    @PostMapping("/draft-from-chat")
+    public java.util.Map<String, String> submitChatDraft(@RequestParam String workspaceId,
+                                                         @RequestBody WikiChatDraftRequest body,
+                                                         HttpServletRequest request) {
+        AppUser user = user(request);
+        workspaceService.access(user, workspaceId);
+        String taskId = draftTaskService.submitFromChat(
+                user, workspaceId,
+                body == null ? null : body.question(),
+                body == null ? null : body.answer(),
+                body == null ? null : body.sources());
+        return java.util.Map.of("taskId", taskId);
+    }
+
+    /** 问答沉淀请求体：question/answer/sources 由前端从当前对话消息取。 */
+    public record WikiChatDraftRequest(String question, String answer, java.util.List<String> sources) { }
+
+    /** 知识体检（LLM Wiki Lint）：手动触发，只读不改页面。断链/孤立/过时用规则，矛盾用 LLM。 */
+    @PostMapping("/lint")
+    public WikiLintService.LintReport lint(@RequestParam String workspaceId, HttpServletRequest request) {
+        AppUser user = user(request);
+        workspaceService.access(user, workspaceId);
+        return lintService.lint(workspaceId);
     }
 
     @GetMapping("/draft/{taskId}")

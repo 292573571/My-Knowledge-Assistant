@@ -1,9 +1,9 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import LoadingDots from './LoadingDots.vue'
 import { renderMarkdown } from '../utils/markdown'
 import { deduplicateDisplayedSources, groupSourcesByFile } from '../utils/sources'
-import { createWikiPage } from '../api/wikiPageApi'
+import { createWikiPage, requestChatDraft, fetchWikiDraftTask } from '../api/wikiPageApi'
 import { submitMessageFeedback } from '../api/chatFeedbackApi'
 import { formatApiError } from '../api/apiError'
 
@@ -30,7 +30,7 @@ const props = defineProps({
   }
 })
 
-defineEmits(['retry'])
+const emit = defineEmits(['retry', 'wiki-draft-ready'])
 
 const expandedUserMessage = ref(false)
 const userMessageLimit = 180
@@ -95,6 +95,69 @@ async function saveAsNote() {
     noteError.value = formatApiError(exception, '保存知识笔记失败。')
   }
 }
+
+// ============ AI 整理为结构化知识页（LLM Wiki 好答案回填）============
+// 与「保存为知识笔记」并存：后者原文照存，这里走 AI 提炼成四章节结构并预填 wiki 编辑器。
+const aiNoteState = ref('idle') // idle | saving | done | error
+const aiNoteError = ref('')
+let aiNotePollTimer = null
+
+function answerSources() {
+  return deduplicateDisplayedSources(props.message.sources || []).map(source =>
+    source.fileName || source.file || source.title || source.name || '未知文件')
+}
+
+async function refineToWiki() {
+  if (aiNoteState.value === 'saving' || aiNoteState.value === 'done') return
+  aiNoteState.value = 'saving'
+  aiNoteError.value = ''
+  try {
+    const { taskId } = await requestChatDraft(
+      props.workspaceId,
+      props.question || '',
+      props.message.content || '',
+      answerSources()
+    )
+    pollAiNote(taskId)
+  } catch (exception) {
+    aiNoteState.value = 'error'
+    aiNoteError.value = formatApiError(exception, 'AI 笔记生成任务提交失败。')
+  }
+}
+
+async function pollAiNote(taskId) {
+  try {
+    const task = await fetchWikiDraftTask(props.workspaceId, taskId)
+    if (!task) {
+      aiNoteState.value = 'error'
+      aiNoteError.value = 'AI 笔记生成任务已过期，请重新生成。'
+      return
+    }
+    if (task.status === 'RUNNING') {
+      aiNotePollTimer = window.setTimeout(() => pollAiNote(taskId), 2500)
+      return
+    }
+    if (task.status === 'FAILED') {
+      aiNoteState.value = 'error'
+      aiNoteError.value = `AI 笔记生成失败：${task.error || '模型返回异常'}`
+      return
+    }
+    aiNoteState.value = 'done'
+    emit('wiki-draft-ready', {
+      title: task.title || noteTitle.value,
+      contentMd: task.contentMd || '',
+      sourceType: 'CHAT',
+      sourceRef: feedbackTargetId.value != null ? String(feedbackTargetId.value) : null
+    })
+  } catch (exception) {
+    aiNoteState.value = 'error'
+    aiNoteError.value = formatApiError(exception, 'AI 笔记生成任务查询失败。')
+  }
+}
+
+onBeforeUnmount(() => {
+  if (aiNotePollTimer) window.clearTimeout(aiNotePollTimer)
+})
 const isModelSupplement = computed(() => isAssistant.value && !props.message.error && !props.message.sources?.length
   && props.message.content?.includes('以上回答基于通用大模型知识'))
 
@@ -218,7 +281,18 @@ async function copyCode(event) {
         >
           {{ noteState === 'saving' ? '保存中…' : noteState === 'done' ? '已存入知识笔记 ✓' : '保存为知识笔记' }}
         </button>
+        <button
+          type="button"
+          class="message-action"
+          :class="{ done: aiNoteState === 'done' }"
+          :disabled="aiNoteState === 'saving' || aiNoteState === 'done'"
+          title="AI 提炼成结构化知识页，确认后存入 Wiki"
+          @click="refineToWiki"
+        >
+          {{ aiNoteState === 'saving' ? 'AI 整理中…' : aiNoteState === 'done' ? '已生成草稿 ✓' : 'AI 整理为知识页' }}
+        </button>
         <span v-if="noteState === 'error'" class="message-action-error">{{ noteError }}</span>
+        <span v-if="aiNoteState === 'error'" class="message-action-error">{{ aiNoteError }}</span>
       </div>
       <div v-if="feedbackEligible" class="message-feedback">
         <template v-if="feedbackState !== 'done'">

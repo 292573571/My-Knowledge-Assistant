@@ -459,7 +459,7 @@ async function submitPasswordChange() {
         :workspace="workspaces.find(item => item.id === activeWorkspaceId) || null"
         @navigate="navigateTo"
       />
-         <LearningAssistantPage v-if="assistantMounted" v-show="activeSection === 'assistant'" :key="`learning-${activeWorkspaceId}`" :workspace-id="activeWorkspaceId" :current-user="currentUser" :model-config-version="modelConfigVersion" @manage-models="modelConfigOpen = true" />
+         <LearningAssistantPage v-if="assistantMounted" v-show="activeSection === 'assistant'" :key="`learning-${activeWorkspaceId}`" :workspace-id="activeWorkspaceId" :current-user="currentUser" :model-config-version="modelConfigVersion" @manage-models="modelConfigOpen = true" @wiki-draft-ready="onWikiDraftReady" />
        <LearningRecords v-if="activeSection === 'records'" :key="`records-${activeWorkspaceId}`" :workspace="workspaces.find(item => item.id === activeWorkspaceId)" />
       <UserManagement v-else-if="activeSection === 'users'" :current-user="currentUser" />
        <SystemMaintenance v-else-if="activeSection === 'maintenance'" :key="`maintenance-${activeWorkspaceId}`" :workspace="workspaces.find(item => item.id === activeWorkspaceId)" :current-user="currentUser" />

@@ -9,6 +9,7 @@ import {
   importWikiPageFile,
   fetchWikiImportTask,
   exportWikiPagesZip,
+  lintWikiPages,
   updateWikiPage
 } from '../api/wikiPageApi'
 import { renderMarkdown } from '../utils/markdown'
@@ -56,6 +57,8 @@ const notice = ref('')
 const isNew = ref(false)
 const importing = ref(false)
 const exporting = ref(false)
+const linting = ref(false)
+const lintReport = ref(null)
 const importInput = ref(null)
 
 const draft = ref({ title: '', slug: '', parentId: '', contentMd: '' })
@@ -246,6 +249,29 @@ watch(() => props.incomingDraft, (draftPayload) => {
 
 function triggerImport() {
   if (importInput.value) importInput.value.click()
+}
+
+// 知识体检（LLM Wiki Lint）：只报告不改页面，用户自行决定处理。
+async function runLint() {
+  if (linting.value || !workspaceId.value) return
+  linting.value = true
+  error.value = ''
+  try {
+    lintReport.value = await lintWikiPages(workspaceId.value)
+  } catch (exception) {
+    error.value = formatApiError(exception, '知识体检失败。')
+  } finally {
+    linting.value = false
+  }
+}
+
+const lintTypeLabels = { 断链: '断链', 孤立页: '孤立页', 待核实: '待核实', 矛盾: '矛盾' }
+
+function openLintTarget(pageId) {
+  if (!pageId) return
+  const node = pages.value.find(page => page.id === pageId)
+  if (node) selectPage(node)
+  lintReport.value = null
 }
 
 async function exportAll() {
@@ -459,8 +485,37 @@ onMounted(load)
             @click="setView('graph')"
           >知识图谱</button>
         </div>
+        <button
+          type="button"
+          class="wiki-btn ghost wiki-lint-btn"
+          :disabled="!workspaceId || linting"
+          title="扫描断链、孤立页、过时内容与矛盾结论（只报告，不改动）"
+          @click="runLint"
+        >{{ linting ? '体检中…' : '知识体检' }}</button>
       </div>
     </header>
+
+    <div v-if="lintReport" class="wiki-lint-panel" role="dialog" aria-label="知识体检报告">
+      <div class="wiki-lint-head">
+        <strong>知识体检报告</strong>
+        <span class="wiki-lint-meta">扫描 {{ lintReport.pageCount }} 页 · {{ lintReport.generatedAt ? new Date(lintReport.generatedAt).toLocaleString() : '' }}<template v-if="!lintReport.llmAvailable"> · 未启用矛盾检测（无可用模型）</template></span>
+        <button type="button" @click="lintReport = null">关闭</button>
+      </div>
+      <p v-if="!lintReport.issues.length" class="wiki-lint-empty">没有发现问题，知识库状态良好。</p>
+      <ul v-else class="wiki-lint-list">
+        <li v-for="(issue, index) in lintReport.issues" :key="`${issue.pageId}-${index}`" :class="`kind-${issue.type}`">
+          <span class="wiki-lint-kind">{{ lintTypeLabels[issue.type] || issue.type }}</span>
+          <button type="button" class="wiki-lint-page" @click="openLintTarget(issue.pageId)">{{ issue.pageTitle }}</button>
+          <span class="wiki-lint-detail">{{ issue.detail }}</span>
+          <button
+            v-if="issue.relatedPageId"
+            type="button"
+            class="wiki-lint-related"
+            @click="openLintTarget(issue.relatedPageId)"
+          >查看相关页</button>
+        </li>
+      </ul>
+    </div>
 
     <div v-if="view === 'pages'" class="wiki-workspace" data-reveal>
       <aside class="wiki-nav">
@@ -980,6 +1035,78 @@ onMounted(load)
 .wiki-btn.is-danger:hover:not(:disabled) { background: #fdf3f2; border-color: #e0b3ae; color: #9d2f26; }
 
 .wiki-btn:disabled { opacity: 0.55; cursor: not-allowed; box-shadow: none; }
+
+.wiki-lint-btn { white-space: nowrap; }
+
+.wiki-lint-panel {
+  margin: 0 0 16px;
+  border: 1px solid var(--wk-line);
+  border-radius: 12px;
+  background: #fbfcfe;
+  padding: 14px 16px;
+}
+.wiki-lint-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.wiki-lint-head strong { color: var(--wk-ink); font-size: 14px; }
+.wiki-lint-meta { flex: 1; color: #67728a; font-size: 12px; }
+.wiki-lint-head button {
+  border: 1px solid var(--wk-line);
+  border-radius: 8px;
+  background: #fff;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  color: var(--wk-ink);
+}
+.wiki-lint-empty { margin: 0; color: var(--wk-green); font-size: 13px; }
+.wiki-lint-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.wiki-lint-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fff;
+  border: 1px solid var(--wk-line-soft);
+  font-size: 13px;
+}
+.wiki-lint-kind {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  background: var(--wk-green-soft);
+  color: var(--wk-green);
+}
+.kind-断链 .wiki-lint-kind,
+.kind-矛盾 .wiki-lint-kind { background: #fdf0ee; color: #b4392f; }
+.kind-待核实 .wiki-lint-kind { background: #fdf6e3; color: #8a6416; }
+.wiki-lint-page {
+  flex: none;
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--wk-green);
+  font-weight: 500;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.wiki-lint-detail { flex: 1; color: #46536b; }
+.wiki-lint-related {
+  flex: none;
+  border: 1px solid var(--wk-line);
+  border-radius: 6px;
+  background: #fff;
+  padding: 2px 8px;
+  font-size: 12px;
+  cursor: pointer;
+  color: var(--wk-ink);
+}
 
 .wiki-import-input {
   position: absolute;
