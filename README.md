@@ -398,6 +398,26 @@ su - deploy -c 'sudo -n /usr/local/sbin/deploy-shihai --help'
 
 > 维护提醒：`deploy-shihai install <新脚本>` 会替换 `/usr/local/sbin/deploy-shihai` 本身。临时维护脚本必须在一次 sudo 调用内完成「执行 + 自恢复」，否则之后无法再用 `deploy-shihai install` 恢复干净版（sudoers 只允许调用这个固定路径）。
 
+### 线上访问与 HTTPS
+
+生产入口：`https://95hai.asia`，HTTP 自动 301 跳转 HTTPS。证书由 Let's Encrypt 签发（`certbot certonly --webroot`），
+`certbot-renew.timer` 负责自动续期，续期钩子是 `systemctl reload nginx`。域名只签了 `95hai.asia`，未签 `www`。
+
+nginx 配置分三层，公共 location 只写一份：
+
+| 文件 | 作用 |
+|---|---|
+| `/etc/nginx/snippets/shihai-app.conf` | `/api/`、`/mcp`、`/assets/`、`/` 等公共 location（转发头、SSE 直通参数都在这里，改转发只改这一处） |
+| `/etc/nginx/conf.d/zhihai.conf` | IP 访问（`175.178.229.209`）的 80 端口 server，`include` 上面的片段 |
+| `/etc/nginx/conf.d/95hai-ssl.conf` | 域名 80（ACME 校验 + 301）与 443 SSL server，同样 `include` 上面的片段 |
+
+注意事项：
+
+- 发版脚本的 `fix_nginx_root` **只修 `zhihai.conf`**；若更换前端目录，`95hai-ssl.conf` 里的 `root` 要手工同步。
+- ACME 校验目录是 `/var/www/letsencrypt`，续期依赖它可被 nginx 读取（权限 755）。
+- IP 的 80 端口仍然直连应用，发版脚本的公网健康检查 `http://175.178.229.209/api/health` 依赖它，不要改成 301。
+- `AUTH_COOKIE_SECURE` 默认 `true`；若线上为兼容 IP 明文访问设成了 `false`，启用 HTTPS 后建议改回 `true`。
+
 ## 从 zhihai 迁移到 shihai
 
 项目品牌名已从「智海」改为「识海」，部署服务名、目录、jar 和 SSH 私钥也随之从 `zhihai` 改为 `shihai`。**已在服务器上按旧名部署的环境，必须先执行迁移，否则新发版脚本会创建全新的 `/opt/shihai`，与仍占用 8080 端口的旧 `zhihai` 服务冲突。**
