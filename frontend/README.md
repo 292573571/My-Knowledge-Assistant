@@ -1,6 +1,6 @@
 # 识海学习助手前端
 
-Vue + Vite 实现的统一学习工作台，支持普通 RAG 问答、主题教学、CHECK/PRACTICE、SSE 断点续传、回答路由、来源引用、Markdown 渲染和服务端会话历史。
+Vue + Vite 实现的统一学习工作台，支持多层级工作空间、知识库文档管理、普通 RAG 问答、主题教学、CHECK/PRACTICE、LLM Wiki 知识页、知识图谱、SSE 断点续传、回答路由、来源引用、Markdown 渲染和服务端会话历史。
 
 ## 本地校验
 
@@ -32,18 +32,43 @@ docs/screenshots/workbench.png
 
 ## 功能
 
+### 对话与教学
+
 - 左侧会话列表、中间对话区和右侧学习进度面板
-- 新建、切换、删除会话
-- 会话历史保存到 PostgreSQL
-- HttpOnly Cookie 会话认证，浏览器 JavaScript 不接触 Token
+- 新建、切换、删除会话；会话历史保存到 PostgreSQL
 - 普通回答和主题教学统一使用 `/api/learning-assistant` 接口
 - SSE 事件输出、断点续传、EOF 异常检测、停止和组件卸载取消
 - `route`、`source_reset` 和最终 `source` 事件控制引用展示，联网搜索和模型兜底不会显示本地 PDF 来源
-- Sources 逐步展示和点击展开
-- Tool Calls 逐步展示和点击展开
-- Markdown 渲染
-- 代码高亮
-- 结构化错误提示、请求 ID 和停止生成
+- Sources 与 Tool Calls 逐步展示、点击展开
+- Markdown 渲染、代码高亮、结构化错误提示和请求 ID
+- 回答反馈（点赞/点踩）与浮动 Agent 对话入口
+
+### 工作空间与知识库
+
+- 个人 / 团队 / 组织多层级工作空间，支持切换、成员与权限管理
+- 文档上传、解析状态跟踪、文档内容预览
+- 检索诊断面板（RetrievalDebug），可查看召回过程与分数
+- 全局搜索（GlobalSearch）
+- 学习记录、教学进度与「提升为正式笔记」
+
+### LLM Wiki 与图谱
+
+- Wiki 页面列表、编辑与 `[[链接]]` 关系
+- 问答一键沉淀为知识页草稿（`POST /api/wiki-pages/draft-from-chat`）
+- 批量沉淀（`POST /api/wiki-pages/batch-ingest`）与任务进度轮询
+- 知识体检（`POST /api/wiki-pages/lint`）：断链、孤立页、过时、矛盾
+- 知识图谱可视化（GraphView）
+
+### 管理后台
+
+- 模型配置（超管管理 EMBEDDING 模型与池默认，用户管理自有 CHAT 模型）
+- 用户管理、用量统计、系统维护
+
+### 通用能力
+
+- HttpOnly Cookie 会话认证，浏览器 JavaScript 不接触 Token
+- 统一鉴权失败处理：HTTP 401 清理登录态并回登录页，HTTP 403 只提示权限不足、不强制退出
+- Toast 提示、确认弹窗（ConfirmDialog，含焦点管理）与新手引导（OnboardingTour）
 
 ## 本地启动
 
@@ -83,6 +108,18 @@ npm --prefix frontend run build
 ```bash
 yarn preview
 ```
+
+### 产物校验
+
+`frontend/dist/` 已被 gitignore，构建产物不入库。上线后校验前端是否真的更新，**不能只看 HTTP 200**：nginx 的 SPA fallback 会对不存在的 `/assets/*` 返回 `index.html`（状态码仍是 200）。正确做法是比对内容哈希：
+
+```bash
+shasum -a 256 dist/index.html dist/assets/index-*.js
+# 与线上
+curl -s http://<host>/assets/index-xxx.js | shasum -a 256
+```
+
+两边的 `index.html` 与主 JS 哈希都一致，才算发版成功。
 
 ## 后端代理
 
@@ -274,21 +311,30 @@ POST   /api/learning-records/{date}/promote?workspaceId=<workspaceId>
 
 ```text
 src/
-├── api/                     API 请求、认证、工作空间和统一学习助手 SSE
-├── components/
-│   ├── ChatInput.vue
-│   ├── ChatMessage.vue
-│   ├── ConversationSidebar.vue
-│   ├── LearningAssistantPage.vue
-│   ├── InfoPanel.vue
-│   ├── LoadingDots.vue
-│   ├── SourcePanel.vue
-│   └── ToolCallPanel.vue
+├── api/                     18 个 API 模块：认证、工作空间、文档、RAG/学习助手、
+│                            学习记录、Wiki 页面、知识图谱、模型配置、用户/用量、
+│                            全局搜索、反馈、系统 Agent 与统一错误解析（apiError.js）
+├── components/              页面与业务组件（29 个），主要分组：
+│                            - 对话：LearningAssistantPage / ChatInput / ChatMessage /
+│                              ConversationSidebar / SourcePanel / ToolCallPanel
+│                            - 知识：KnowledgeBase / DocumentPanel / DocumentContentDialog /
+│                              KnowledgeHealth / RetrievalDebug / GraphView / WikiPages
+│                            - 空间与账号：WorkspaceManager / AuthPage / UserProfile /
+│                              UserManagement / ModelConfig
+│                            - 学习：LearningRecords / HomePage / InfoPanel
+│                            - 其它：AgentChatPanel / SupportAgentPanel / FloatingAgentChat /
+│                              GlobalSearch / SystemMaintenance / ToastContainer /
+│                              ConfirmDialog / OnboardingTour / LoadingDots
+├── composables/
+│   └── useDialogFocus.js    弹窗焦点管理
 ├── styles/
 │   └── main.css
 ├── utils/
-│   └── markdown.js
-├── App.vue
+│   ├── markdown.js             Markdown 渲染与净化
+│   ├── sources.js              来源去重与展示格式化
+│   ├── clientErrorReporter.js  客户端错误上报
+│   └── uuid.js                 请求 ID 生成
+├── App.vue                  全局壳层：登录态、工作空间、路由状态、鉴权失败跳转
 └── main.js
 ```
 
@@ -303,6 +349,6 @@ src/
 - 后端是否实现当前模式对应接口
 - SSE 接口是否返回标准 `text/event-stream`
 
-前端请求层已统一处理鉴权失败：HTTP 401 会清理登录态并返回登录页，HTTP 403 只提示权限不足，不会强制退出登录。
+前端请求层已统一处理鉴权失败：HTTP 401 会清理登录态并返回登录页，HTTP 403 只提示权限不足，不会强制退出登录。拦截逻辑集中在 `src/api/apiError.js`（解析响应时派发 `AUTH_UNAUTHORIZED_EVENT`），`App.vue` 负责实际的状态清理与跳转；只有「已登录后会话失效」才弹登录页，页面首次加载时 `/api/auth/me` 的 401 仅视为未登录，不弹窗。
 
 如果 `/api/learning-assistant/sessions/{sessionId}/messages/stream` 返回 404，说明前后端版本不一致；请确认后端已包含统一学习助手接口。
