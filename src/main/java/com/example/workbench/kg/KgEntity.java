@@ -23,7 +23,7 @@ import org.hibernate.annotations.Comment;
 public class KgEntity {
 
     @Id
-    @Column(name = "id", nullable = false, length = 36)
+    @Column(name = "id", nullable = false, length = 512)
     @Comment("实体主键，确定性派生：wiki:<pageId> 或 term:<slug>")
     private String id;
 

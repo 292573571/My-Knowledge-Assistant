@@ -30,11 +30,11 @@ public class KgRelation {
     @Comment("所属知识空间主键")
     private String workspaceId;
 
-    @Column(name = "source_entity_id", nullable = false, length = 36)
+    @Column(name = "source_entity_id", nullable = false, length = 512)
     @Comment("源实体 id")
     private String sourceEntityId;
 
-    @Column(name = "target_entity_id", nullable = false, length = 36)
+    @Column(name = "target_entity_id", nullable = false, length = 512)
     @Comment("目标实体 id")
     private String targetEntityId;
 
