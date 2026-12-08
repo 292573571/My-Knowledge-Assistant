@@ -43,8 +43,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.RequestPart;
-import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -66,7 +64,6 @@ public class LearningAssistantController {
         return thread;
     });
     private Executor streamExecutor = Runnable::run;
-    private ChatImageOcrService chatImageOcrService;
 
     public LearningAssistantController(LearningAssistantService service,
                                        ConversationExecutionRegistry executionRegistry,
@@ -92,28 +89,10 @@ public class LearningAssistantController {
         this.streamExecutor = streamExecutor;
     }
 
-    @Autowired(required = false)
-    public void setChatImageOcrService(ChatImageOcrService chatImageOcrService) {
-        this.chatImageOcrService = chatImageOcrService;
-    }
-
     @PostMapping
     public LearningAssistantSessionResponse create(@Valid @RequestBody LearningAssistantSessionRequest request,
                                                    HttpServletRequest httpRequest) {
         return service.createSession(user(httpRequest), request);
-    }
-
-    /**
-     * 截图 OCR：把图片转成文本供聊天使用。鉴权由 AuthFilter 统一负责（路径以 /api/ 开头），
-     * 图片大小、格式与像素上限在 service 与 ImageDocumentParser 中校验。
-     */
-    @PostMapping(path = "/attachments/ocr", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ChatImageOcrResponse ocrAttachment(@RequestPart("file") MultipartFile file) {
-        if (chatImageOcrService == null) {
-            throw new org.springframework.web.server.ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "图片识别服务暂不可用");
-        }
-        return chatImageOcrService.recognize(file);
     }
 
     @GetMapping
