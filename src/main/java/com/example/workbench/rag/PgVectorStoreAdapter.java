@@ -172,7 +172,18 @@ public class PgVectorStoreAdapter implements ScopedVectorStore {
         if (topK <= 0) {
             return List.of();
         }
-        float[] queryVector = embeddingModel.embed(query);
+        float[] queryVector;
+        try {
+            queryVector = embeddingModel.embed(query);
+        } catch (RuntimeException exception) {
+            // 向量化失败时把查询长度和模型打到日志里：超长输入最先炸的是 embedding，而不是聊天模型，
+            // 上层只能看到 400/20015，没有这两个数字无法判断是「输入太长」还是「模型配置错了」。
+            log.error("pgvector 查询向量化失败 queryChars={} model={} cause={}",
+                    query == null ? 0 : query.length(),
+                    embeddingModel.getClass().getSimpleName(),
+                    exception.getMessage());
+            throw exception;
+        }
 
         StringBuilder sql = new StringBuilder("select " + SOURCE_COLUMNS + ", "
                 + "(embedding OPERATOR(public.<=>) cast(:queryVector as public.vector)) as distance "

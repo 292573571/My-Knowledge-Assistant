@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AUTH_UNAUTHORIZED_EVENT, apiErrorFromResponse } from './apiError'
+import { AUTH_UNAUTHORIZED_EVENT, apiErrorFromResponse, formatApiError } from './apiError'
 
 function response(status, body = {}) {
   return {
@@ -54,5 +54,20 @@ describe('apiErrorFromResponse auth handling', () => {
     expect(error.status).toBe(500)
     expect(listener).not.toHaveBeenCalled()
     window.removeEventListener(AUTH_UNAUTHORIZED_EVENT, listener)
+  })
+})
+
+describe('formatApiError 对 413 的处理', () => {
+  it('透出后端给的可操作提示，不再改写成固定的 32000 字文案', () => {
+    const error = { status: 413, message: '这次输入超出模型可处理长度，建议拆成多条提问，或先上传为文档后再提问。' }
+
+    expect(formatApiError(error)).toBe(error.message)
+    expect(formatApiError(error)).not.toContain('32000')
+  })
+
+  it('后端只回字段校验文案时，换成面向用户的说法', () => {
+    const error = { status: 413, message: 'message 不能超过 60000 个字符' }
+
+    expect(formatApiError(error)).toBe('问题内容过长，请删减后重试，或先上传为文档再提问。')
   })
 })

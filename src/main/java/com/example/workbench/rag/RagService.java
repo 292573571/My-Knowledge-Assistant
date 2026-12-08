@@ -754,6 +754,13 @@ public class RagService {
         String context = buildContext(sources);
         List<RagSource> ragSources = toRagSources(sources);
         String prompt = buildPrompt(context, question);
+        // 出问题时要能一眼看出 prompt 是被哪一段撑大的：问题本身、检索上下文，还是历史。
+        log.info("RAG stream prompt assembled conversationId={} questionChars={} contextChars={} historyMessages={} promptChars={}",
+                conversationId,
+                question == null ? 0 : question.length(),
+                context == null ? 0 : context.length(),
+                relevantHistory == null ? 0 : relevantHistory.size(),
+                prompt == null ? 0 : prompt.length());
         timing.mark("prompt");
         // 在进入 LOCAL_KNOWLEDGE 流式前加礼貌拒绝兜底：前 30 token 累积期间判定，
         // 一旦命中"抱歉/无法"等模板词立即切断 + 切到 web search 流式；未命中则继续原流。

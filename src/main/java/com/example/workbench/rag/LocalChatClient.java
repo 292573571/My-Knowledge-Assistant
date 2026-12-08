@@ -246,6 +246,20 @@ public class LocalChatClient {
         }
 
         AtomicBoolean receivedToken = new AtomicBoolean(false);
+        int historyChars = 0;
+        if (history != null) {
+            for (ChatMessage message : history) {
+                if (message != null && message.content() != null) historyChars += message.content().length();
+            }
+        }
+        log.info("AI model stream request model={} conversationId={} primary={} promptChars={} historyMessages={} historyChars={} maxOutputTokens={}",
+                candidates.get(0),
+                conversationId,
+                candidates.size() == 1,
+                prompt == null ? 0 : prompt.length(),
+                history == null ? 0 : history.size(),
+                historyChars,
+                resolved.maxOutputTokens());
         Flux<String> chain = null;
         for (int index = 0; index < candidates.size(); index++) {
             final String model = candidates.get(index);

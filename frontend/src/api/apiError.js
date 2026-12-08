@@ -70,8 +70,10 @@ export function apiErrorFromException(error, fallbackMessage = '请求失败，�
 
 export function formatApiError(error, fallbackMessage) {
   const apiError = apiErrorFromException(error, fallbackMessage)
-  if (apiError.status === 413 || apiError.message?.includes('message 不能超过 32000')) {
-    return '问题内容超过 32000 字，请删减后重试。'
+  // 只有当后端只回了字段校验文案时，才换成面向用户的说法；
+  // 其余 413（如 input_too_long）必须原样透出后端的可操作提示，不能被旧文案覆盖。
+  if (apiError.status === 413 && /message 不能超过/.test(apiError.message || '')) {
+    return '问题内容过长，请删减后重试，或先上传为文档再提问。'
   }
   return apiError.message
 }
