@@ -408,15 +408,16 @@ nginx 配置分三层，公共 location 只写一份：
 | 文件 | 作用 |
 |---|---|
 | `/etc/nginx/snippets/shihai-app.conf` | `/api/`、`/mcp`、`/assets/`、`/` 等公共 location（转发头、SSE 直通参数都在这里，改转发只改这一处） |
-| `/etc/nginx/conf.d/zhihai.conf` | IP 访问（`175.178.229.209`）的 80 端口 server，`include` 上面的片段 |
-| `/etc/nginx/conf.d/95hai-ssl.conf` | 域名 80（ACME 校验 + 301）与 443 SSL server，同样 `include` 上面的片段 |
+| `/etc/nginx/conf.d/zhihai.conf` | IP 访问（`175.178.229.209`）的 80 端口：**只放行 `location = /api/health`**，其余全部 301 到 `https://95hai.asia`；不再 `include` 公共片段 |
+| `/etc/nginx/conf.d/95hai-ssl.conf` | 域名 80（ACME 校验 + 301）与 443 SSL server，`include` 上面的片段 |
 
 注意事项：
 
-- 发版脚本的 `fix_nginx_root` **只修 `zhihai.conf`**；若更换前端目录，`95hai-ssl.conf` 里的 `root` 要手工同步。
+- 发版脚本的 `fix_nginx_root` **只修 `zhihai.conf`**；该文件现在已不含 `root`/前端 location，`fix_nginx_root` 对其为空操作，换前端目录只改 `95hai-ssl.conf`。
 - ACME 校验目录是 `/var/www/letsencrypt`，续期依赖它可被 nginx 读取（权限 755）。
-- IP 的 80 端口仍然直连应用，发版脚本的公网健康检查 `http://175.178.229.209/api/health` 依赖它，不要改成 301。
-- `AUTH_COOKIE_SECURE` 默认 `true`；若线上为兼容 IP 明文访问设成了 `false`，启用 HTTPS 后建议改回 `true`。
+- **IP 的 80 只留了一个精确路径 `location = /api/health` 直连应用**，因为发版脚本的公网健康检查默认打 `http://175.178.229.209/api/health`（`PUBLIC_HEALTH_URL` 可覆盖）；改成 301 或整段跳转会让发版门禁超时失败。其余路径（含 `/`、`/api/auth/*`）一律 301 到域名 HTTPS，避免口令与 Cookie 走明文。
+- `AUTH_COOKIE_SECURE` 必须保持 `true`：HTTP 明文下浏览器会丢弃 Secure Cookie，表现是「登录成功但会话不保持」。现在唯一入口是 HTTPS，这个值不应再改回 `false`。
+- nginx `reload` 后立刻用 `curl` 探测可能仍命中旧 worker，会出现「刚改完还是旧行为」的错觉；稳定复测等 1～2 秒或直接看公网。
 
 ## 从 zhihai 迁移到 shihai
 
