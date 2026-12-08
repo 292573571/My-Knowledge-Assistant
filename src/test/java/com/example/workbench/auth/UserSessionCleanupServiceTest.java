@@ -9,7 +9,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
+import java.lang.reflect.Method;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.annotation.Transactional;
 
 class UserSessionCleanupServiceTest {
 
@@ -45,5 +47,18 @@ class UserSessionCleanupServiceTest {
         assertThat(deleted).isEqualTo(10_000);
         verify(repository, org.mockito.Mockito.times(10)).deleteExpiredBatch(any(), anyInt());
         verify(repository, never()).findAll();
+    }
+
+    /**
+     * 自定义 @Modifying 查询默认没有事务，调度器直接调用会抛 TransactionRequiredException，
+     * 清理实际从未执行。这个断言把「必须有事务」钉在代码里，防止注解被误删。
+     */
+    @Test
+    void deleteExpiredBatchIsTransactionalSoScheduledCleanupActuallyRuns() throws Exception {
+        Method method = UserSessionRepository.class.getMethod("deleteExpiredBatch", Instant.class, int.class);
+
+        assertThat(method.getAnnotation(Transactional.class))
+                .as("deleteExpiredBatch 缺少 @Transactional，定时清理会因无事务而整体失效")
+                .isNotNull();
     }
 }

@@ -11,6 +11,10 @@ import org.springframework.stereotype.Service;
  * <p>过期会话此前只有用户主动登出时才会删除，未登出的会话行会永久留在表里：
  * 行数只增不减，唯一索引随之变大，登录写入与过期判定的成本一起上升。
  * 这里按批删除，避免长期未清理后一次性大事务锁表。</p>
+ *
+ * <p>注意：批删依赖 {@code UserSessionRepository#deleteExpiredBatch} 上的
+ * {@code @Transactional}。自定义 {@code @Modifying} 查询默认无事务，调度器调用时会抛
+ * {@code TransactionRequiredException}，清理会静默失效——因此该注解不可移除。</p>
  */
 @Service
 public class UserSessionCleanupService {
