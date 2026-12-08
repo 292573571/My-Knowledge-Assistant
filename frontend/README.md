@@ -32,43 +32,93 @@ docs/screenshots/workbench.png
 
 ## 功能
 
-### 对话与教学
+### 公开落地页与认证
 
-- 左侧会话列表、中间对话区和右侧学习进度面板
-- 新建、切换、删除会话；会话历史保存到 PostgreSQL
-- 普通回答和主题教学统一使用 `/api/learning-assistant` 接口
-- SSE 事件输出、断点续传、EOF 异常检测、停止和组件卸载取消
-- `route`、`source_reset` 和最终 `source` 事件控制引用展示，联网搜索和模型兜底不会显示本地 PDF 来源
-- Sources 与 Tool Calls 逐步展示、点击展开
-- Markdown 渲染、代码高亮、结构化错误提示和请求 ID
-- 回答反馈（点赞/点踩）与浮动 Agent 对话入口
+- 未登录时展示公开落地页：核心能力、使用流程、开始使用入口和备案信息
+- 登录支持「邮箱或管理员账号 + 密码」
+- 邮箱注册 + 邮件验证码（含发送验证码、邮箱格式校验）
+- 登录态失效由请求层统一处理（见文末「常见问题」）
 
-### 工作空间与知识库
+### 工作空间
 
-- 个人 / 团队 / 组织多层级工作空间，支持切换、成员与权限管理
-- 文档上传、解析状态跟踪、文档内容预览
-- 检索诊断面板（RetrievalDebug），可查看召回过程与分数
-- 全局搜索（GlobalSearch）
-- 学习记录、教学进度与「提升为正式笔记」
+- 顶栏切换当前空间：个人空间、组织根空间及其下属团队、公共知识源（按组织树分组展示）
+- 空间管理（WorkspaceManager）：
+  - 创建团队空间；SUPER_ADMIN 可创建组织根空间，ADMIN 可创建公共知识源
+  - 成员添加 / 移除、角色调整（VIEWER 查看者、EDITOR 编辑者）
+  - 空间审计事件（仅空间 owner 可见）
+- 切换空间后，问答、文档、Wiki、学习记录、维护范围均随之切换
 
-### LLM Wiki 与图谱
+### 首页（工作台概览）
 
-- Wiki 页面列表、编辑与 `[[链接]]` 关系
-- 问答一键沉淀为知识页草稿（`POST /api/wiki-pages/draft-from-chat`）
-- 批量沉淀（`POST /api/wiki-pages/batch-ingest`）与任务进度轮询
-- 知识体检（`POST /api/wiki-pages/lint`）：断链、孤立页、过时、矛盾
-- 知识图谱可视化（GraphView）
+- 概览指标：本空间文档数与切片数（含处理中文档）、检索链路状态、近 7 天问答量与带出处比例、当前对话模型
+- 「继续学习」入口，直达最近一条学习记录
+- 上手进度清单、常用入口、四步上手、概念说明与 FAQ
+- 「重看交互引导」可重新触发 OnboardingTour
+
+### AI 学习助手
+
+- 五种模式：自动判断、直接回答、主题教学、复习模式、实践模式
+- 主题教学下的「检查你的理解」与「实践任务」作答、提交评分与学习进度面板
+- 会话列表：新建、切换、删除，历史持久化在 PostgreSQL
+- 输入框内切换学习模式与对话模型（模型可搜索），Enter 发送 / Shift+Enter 换行，支持停止生成
+- 空态展示精选学习路径与「AI 灵感流」推荐问题
+- SSE 流式输出、断点续传、EOF 异常检测、停止生成、组件卸载取消、重新生成
+- `route` / `source_reset` / `source` 事件控制引用展示，联网搜索与模型兜底不显示本地 PDF 来源
+- Sources 按文件分组、Tool Calls 逐步展示，均可点击展开
+- Markdown 渲染、代码高亮、结构化错误提示与请求 ID
+- 回答反馈：点赞 / 点踩（可填原因）
+- 消息级沉淀：保存为知识笔记（原文照存）或「AI 整理为知识页」（提炼为结构化 Wiki 草稿）
+
+### 学习记录
+
+- 月历视图与学习统计（记录数、最近更新）
+- 最近学习记录列表与详情阅读
+- 每日笔记编辑、暂存
+- 「保存为正式笔记」提升为正式知识资产
+
+### 知识库
+
+顶部为两个子视图：
+
+- **文档库**：上传（Markdown、TXT、HTML、DOCX/DOC、XLSX/XLS、PPTX/PPT、CSV、JSON、XML、RTF、ODT、PDF、PNG、JPEG）、可见性切换、内容预览、源文件下载、删除、失败任务重试、任务批次查看
+- **文档库 · 知识体检**：孤儿索引、缺失源文件、重复副本检测与清理（危险操作需二次确认）
+- **文档库 · AI 沉淀**：单篇文档生成知识笔记草稿，确认后入库
+- **知识笔记（LLM Wiki）**：新建 / 导入为草稿 / 编辑 / 删除、Markdown 编辑与 `[[链接]]`、搜索、预览
+- **知识笔记 · 图谱**：知识图谱可视化（按需加载，节点可跳转页面）
+- **知识笔记 · 批量沉淀**：把已有文档批量生成知识页，已沉淀的跳过、失败逐篇隔离、带进度
+- **知识笔记 · 知识体检**：断链、孤立页、待核实、矛盾四类问题报告（只报告不改页面）
+
+### 全局搜索
+
+- 顶栏全局搜索，输入 ≥2 字符即检索
+- 结果可直达具体文档或知识笔记（含跨视图 URL 状态恢复）
+
+### 个人资料
+
+- 头像上传与展示、昵称修改、手机号维护
+- 修改密码、退出登录（二次确认）
 
 ### 管理后台
 
-- 模型配置（超管管理 EMBEDDING 模型与池默认，用户管理自有 CHAT 模型）
-- 用户管理、用量统计、系统维护
+- **用户管理**（ADMIN / SUPER_ADMIN 可见）：用户列表、账号/名称搜索；SUPER_ADMIN 可调整角色，普通 ADMIN 只读
+- **系统维护**（ADMIN / SUPER_ADMIN 可见）：
+  - 维护工具：索引维护（增量同步、索引重建）、服务器资料导入（单文件或整目录）；「任务监控」「数据备份」目前标注为即将推出
+  - 检索诊断：召回过程与分数查看
+  - 模型管理（仅 SUPER_ADMIN）：全局模型池、默认模型、启用状态
+  - 日志中心：运行日志 + 审计日志，支持清理
+- **模型配置**（所有登录用户）：我的对话模型增删改，配置 Base URL、API Key、温度、Top P、最大输出 Token、超时与备用模型
 
-### 通用能力
+### 悬浮 Agent
+
+- 普通用户为「智能客服」，管理员为「系统管家」
+- 系统管家可查询系统状态，写操作需用户确认后执行，并显示后台任务进度
+
+### 通用体验
 
 - HttpOnly Cookie 会话认证，浏览器 JavaScript 不接触 Token
 - 统一鉴权失败处理：HTTP 401 清理登录态并回登录页，HTTP 403 只提示权限不足、不强制退出
-- Toast 提示、确认弹窗（ConfirmDialog，含焦点管理）与新手引导（OnboardingTour）
+- 响应式布局：移动端抽屉式主导航与会话列表
+- Toast 提示、确认弹窗（ConfirmDialog，含焦点管理）、新手交互引导（OnboardingTour）
 
 ## 本地启动
 
@@ -145,13 +195,16 @@ http://localhost:8080
 
 ### 统一学习助手
 
-普通回答和主题教学统一调用：
+前端实际使用的是流式接口（普通回答与主题教学共用）：
 
 ```http
-POST /api/learning-assistant/sessions/{sessionId}/messages
+POST /api/learning-assistant/sessions/{sessionId}/messages/stream
+Accept: text/event-stream
 ```
 
-请求：
+断点续传时附加 `?streamId=...&resumeFrom=<lastEventId>`，并带 `Last-Event-ID` 请求头。
+
+请求体：
 
 ```json
 {
@@ -159,20 +212,14 @@ POST /api/learning-assistant/sessions/{sessionId}/messages
   "message": "MCP 是什么？",
   "mode": "AUTO",
   "userLevel": "BEGINNER",
+  "modelId": null,
   "clientRequestId": "request-001"
 }
 ```
 
-响应：
+`mode` 取值为 `AUTO`、`CHAT`、`GUIDED`、`REVIEW`、`PRACTICE`。
 
-```json
-{
-  "answer": "...",
-  "mode": "CHAT",
-  "route": "LOCAL_KNOWLEDGE",
-  "sources": []
-}
-```
+流结束后，前端使用终止事件里的汇总结果渲染消息；后端也保留了非流式的 `POST .../messages`，但前端未调用。
 
 ### 非流式 RAG 问答
 
@@ -310,32 +357,45 @@ POST   /api/learning-records/{date}/promote?workspaceId=<workspaceId>
 ## 目录结构
 
 ```text
-src/
-├── api/                     18 个 API 模块：认证、工作空间、文档、RAG/学习助手、
-│                            学习记录、Wiki 页面、知识图谱、模型配置、用户/用量、
-│                            全局搜索、反馈、系统 Agent 与统一错误解析（apiError.js）
-├── components/              页面与业务组件（29 个），主要分组：
-│                            - 对话：LearningAssistantPage / ChatInput / ChatMessage /
-│                              ConversationSidebar / SourcePanel / ToolCallPanel
-│                            - 知识：KnowledgeBase / DocumentPanel / DocumentContentDialog /
-│                              KnowledgeHealth / RetrievalDebug / GraphView / WikiPages
-│                            - 空间与账号：WorkspaceManager / AuthPage / UserProfile /
-│                              UserManagement / ModelConfig
-│                            - 学习：LearningRecords / HomePage / InfoPanel
-│                            - 其它：AgentChatPanel / SupportAgentPanel / FloatingAgentChat /
-│                              GlobalSearch / SystemMaintenance / ToastContainer /
-│                              ConfirmDialog / OnboardingTour / LoadingDots
-├── composables/
-│   └── useDialogFocus.js    弹窗焦点管理
-├── styles/
-│   └── main.css
-├── utils/
-│   ├── markdown.js             Markdown 渲染与净化
-│   ├── sources.js              来源去重与展示格式化
-│   ├── clientErrorReporter.js  客户端错误上报
-│   └── uuid.js                 请求 ID 生成
-├── App.vue                  全局壳层：登录态、工作空间、路由状态、鉴权失败跳转
-└── main.js
+frontend/
+├── index.html                Vite 入口页
+├── public/
+│   ├── favicon.ico
+│   └── brand/                品牌图（顶栏与公开页 logo）
+├── vite.config.mjs           /api 代理、构建配置
+├── vitest.config.mjs         Vitest（固定 vmThreads 池）
+├── eslint.config.mjs         ESLint flat config
+├── package.json / yarn.lock
+├── dist/                     构建产物（gitignore，不入库）
+└── src/
+    ├── api/                     18 个 API 模块：认证、工作空间、文档、RAG/学习助手、
+    │                            学习记录、Wiki 页面、知识图谱、模型配置、用户/用量、
+    │                            全局搜索、反馈、日志、系统状态、系统 Agent、
+    │                            统一错误解析（apiError.js）
+    │                            注：teachingAgentApi.js 为旧教学接口，当前无组件引用
+    │                            （已由 learningAssistantApi 取代）
+    ├── components/              页面与业务组件（29 个），主要分组：
+    │                            - 对话：LearningAssistantPage / ChatInput / ChatMessage /
+    │                              ConversationSidebar / SourcePanel / ToolCallPanel
+    │                            - 知识：KnowledgeBase / DocumentPanel / DocumentContentDialog /
+    │                              KnowledgeHealth / RetrievalDebug / GraphView / WikiPages
+    │                            - 空间与账号：WorkspaceManager / AuthPage / UserProfile /
+    │                              UserManagement / ModelConfig
+    │                            - 学习与首页：LearningRecords / HomePage
+    │                            - 其它：AgentChatPanel / SupportAgentPanel / FloatingAgentChat /
+    │                              GlobalSearch / SystemMaintenance / ToastContainer /
+    │                              ConfirmDialog / OnboardingTour / LoadingDots
+    ├── composables/
+    │   └── useDialogFocus.js    弹窗焦点管理
+    ├── styles/
+    │   └── main.css
+    ├── utils/
+    │   ├── markdown.js             Markdown 渲染与净化
+    │   ├── sources.js              来源去重与展示格式化
+    │   ├── clientErrorReporter.js  客户端错误上报
+    │   └── uuid.js                 请求 ID 生成
+    ├── App.vue                  全局壳层：登录态、工作空间、路由状态、鉴权失败跳转
+    └── main.js
 ```
 
 统一助手组件只在当前工作空间下加载会话。会话元数据、消息和教学待办由后端恢复，浏览器不把聊天内容写入 `localStorage`。旧版双轨聊天入口已经移除，不再作为前端入口。
