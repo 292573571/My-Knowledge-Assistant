@@ -6,7 +6,7 @@ Vue + Vite 实现的统一学习工作台，支持普通 RAG 问答、主题教�
 
 ```bash
 yarn lint        # ESLint（flat config，只开 essential，先拦真错误）
-yarn test        # Vitest（纯函数 + 组件契约，25 例）
+yarn test        # Vitest（纯函数 + 组件契约，当前 43 例）
 yarn build
 ```
 
@@ -69,6 +69,13 @@ http://localhost:5173
 
 ```bash
 yarn build
+```
+
+以上命令必须在 `frontend/` 目录执行。项目根目录没有 `package.json`，不能直接运行 `npm run build`；从仓库根目录执行时请用：
+
+```bash
+yarn --cwd frontend install --frozen-lockfile
+npm --prefix frontend run build
 ```
 
 预览生产包：
@@ -295,5 +302,7 @@ src/
 - Vite dev server 是否正在运行
 - 后端是否实现当前模式对应接口
 - SSE 接口是否返回标准 `text/event-stream`
+
+前端请求层已统一处理鉴权失败：HTTP 401 会清理登录态并返回登录页，HTTP 403 只提示权限不足，不会强制退出登录。
 
 如果 `/api/learning-assistant/sessions/{sessionId}/messages/stream` 返回 404，说明前后端版本不一致；请确认后端已包含统一学习助手接口。

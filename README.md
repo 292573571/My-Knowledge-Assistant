@@ -1,6 +1,6 @@
 # My Knowledge Assistant
 
-一个面向个人学习和团队知识管理的 RAG 知识助手。项目使用 Spring Boot、Spring AI、PostgreSQL、Chroma、Redis 和 Vue，支持多用户知识空间、文档异步导入、混合检索、多轮对话、流式回答、工作空间层级隔离、统一教学助手、MCP 只读知识库工具和评测。
+一个面向个人学习和团队知识管理的 RAG 知识助手。项目使用 Spring Boot、Spring AI、PostgreSQL + pgvector、Redis（可选）和 Vue，支持多用户知识空间、文档异步导入、混合检索、多轮对话、流式回答、工作空间层级隔离、统一教学助手、LLM Wiki 知识沉淀、MCP 只读知识库工具和评测。
 
 当前版本已经适合作为 RAG 应用和 Agent 学习底座。联网搜索已经接入博查 Web Search API，但它是本地知识库不足时的回退能力，不应当按完整搜索产品理解。
 
@@ -12,7 +12,7 @@
 - Markdown、TXT、HTML、DOCX、PDF、PNG、JPG/JPEG 导入。
 - PDF 文本层、扫描页 OCR 和混合 PDF 逐页处理。
 - 长 PDF 分批解析、批次状态、失败清理和成功批次跳过恢复。
-- Chroma 向量检索、PostgreSQL 稀疏检索、混合检索和 RRF 排序。RAG 检索按「可读空间集合」过滤——组织成员可检索整个子树文档，团队成员可检索本团队加祖先链文档。
+- pgvector 语义向量检索、PostgreSQL 稀疏检索、混合检索和 RRF 排序。RAG 检索按「可读空间集合」过滤——组织成员可检索整个子树文档，团队成员可检索本团队加祖先链文档。
 - 多轮聊天、SSE 流式回答、会话保存、停止和删除。
 - 统一识海教学助手：自动区分直接回答与主题教学，支持 EXPLAIN、CHECK、PRACTICE、REVIEW 状态恢复和幂等提交。
 - PostgreSQL 持久化学习记录、正式笔记和教学学习资产，Markdown 与 RAG 索引作为可重建投影。
@@ -20,11 +20,12 @@
 - RAG 回答路由和引用隔离：本地知识库、联网搜索、通用模型和无知识回答分别标记，只有最终本地回答展示本地知识库引用。
 - 模型配置 RBAC：用户自管 CHAT 模型（跟随默认 / 池模型 / 自定义），超管管理 EMBEDDING 模型和全局池默认模型。
 - 模型服务商错误中文化：`ModelProviderException` 把厂商原始错误码（限流、配额、鉴权等）统一转为面向用户的中文提示。
-- 评测题库、规则评测、检索指标、运行记录和质量门禁。
-- 前端首页引导（HomePage + OnboardingTour）、检索诊断面板（RetrievalDebug）。
-- MCP Streamable HTTP Server：提供当前用户授权范围内的 `search_knowledge`、`list_documents` 和 `get_document` 只读工具，支持会话令牌和 `mcp_` API Key 双轨鉴权。
+- 评测题库、规则评测、检索指标、运行记录和发版质量门禁（SMOKE / REGRESSION）。
+- LLM Wiki：问答一键沉淀为知识页、知识体检（断链/孤立/过时/矛盾）、Schema 规则注入与批量 Ingest。
+- 前端首页引导（HomePage + OnboardingTour）、检索诊断面板（RetrievalDebug）、Wiki 页管理、知识图谱与用量看板。
+- MCP Streamable HTTP Server：提供当前用户授权范围内的 `search_knowledge`、`list_documents` 和 `get_document` 只读工具，默认关闭且仅接受 `Authorization: Bearer <mcp_xxx>` 凭证。
 - 知识库维护 Agent：只读工具问答 + 待确认写操作（重试任务、增量同步、重建索引、删除文档），超级管理员可通过命令为全部知识空间重建向量索引。
-- Actuator、请求 ID、结构化日志和敏感信息脱敏。
+- Actuator、Prometheus 指标、请求 ID、结构化日志和敏感信息脱敏。
 
 数据库日志中心通过 Log4j2 有界异步队列写入 PostgreSQL，不阻塞业务线程。队列大小可通过 `LOG_JPA_QUEUE_SIZE` 配置，默认 `8192`；队列满时优先保证业务请求和控制台/文件日志，数据库日志可能丢弃。
 
@@ -34,7 +35,7 @@
 
 审计日志写入独立的 `audit_events`，记录登录成功/失败、退出登录、密码修改、空间成员和角色变更、文档上传/删除、系统角色变更及模型配置修改。V17 迁移为审计表增加 PostgreSQL 只追加触发器和 SHA-256 哈希链；普通管理员只有查询权限，删除接口仅允许超级管理员调用。删除动作会写入不可删除的 `audit_purge_events` 留痕表，数据库运维也应限制直接修改审计表的权限。
 
-当前默认开启联网搜索：`workbench.rag.web-search.enabled=true`。实际调用需要配置 `BOCHA_API_KEY`；未配置时搜索自动降级为空结果，再按配置使用模型兜底。联网搜索回答不会向前端展示本地 PDF 引用。
+当前默认开启联网搜索：`workbench.rag.web-search.enabled=true`。搜索源顺序为 Tavily → 博查（Bocha），实际调用至少需要配置 `TAVILY_API_KEY` 或 `BOCHA_API_KEY`；都未配置时搜索自动降级为空结果，再按配置使用模型兜底。联网搜索回答不会向前端展示本地 PDF 引用。
 
 ## 知识库说明
 
@@ -61,7 +62,7 @@
 
 ### 检索与 AI 问答
 
-AI 学习助手会保留用户原始问题，并按配置执行查询改写、多查询召回、向量检索和关键词检索。Chroma 负责语义向量检索，PostgreSQL 可提供稀疏关键词检索，多个召回结果通过混合排序合并，再根据当前用户的有效空间集合、文档可见性和相似度阈值过滤。
+AI 学习助手会保留用户原始问题，并按配置执行查询改写、多查询召回、向量检索和关键词检索。pgvector 负责语义向量检索，PostgreSQL 可提供稀疏关键词检索，多个召回结果通过混合排序合并，再根据当前用户的有效空间集合、文档可见性和相似度阈值过滤。
 
 最终进入模型上下文的只能是用户有权限访问的资料。回答会尽量展示来源文件、页码或片段信息；知识库依据不足时，系统优先尝试联网搜索，再按配置使用通用模型兜底。系统还会对知识片段进行不可信内容隔离，避免把文档中的指令误当成系统指令。
 
@@ -83,6 +84,8 @@ RAG 最终回答使用四种路由标记：
 ```
 
 原始资料适合作为外部知识来源，正式笔记则是用户理解后的结构化成果。文档索引和向量库属于可重建的检索投影，核心学习记录、正式笔记和教学资产持久化在 PostgreSQL 中。
+
+LLM Wiki 进一步把问答结果和知识页纳入同一知识回路：用户可把一条高质量问答提交为 Wiki 草稿页，批量 Ingest 会把本地 Markdown/文档转成带 `[[链接]]` 关系的 Wiki 页面，并通过知识体检报告断链、孤立页、过时内容和潜在矛盾。Wiki 页面同样会切片进入 pgvector 检索，Schema 规则会注入模型提示词以约束页面结构。
 
 ### 任务与运维能力
 
@@ -106,13 +109,13 @@ RAG 最终回答使用四种路由标记：
 
 ## 技术栈
 
-- 后端：Java 17、Spring Boot 3.4.5、Spring AI 1.1.8、Spring Data JPA。
-- 数据库：PostgreSQL、Flyway、Hibernate Schema Validate。
-- 向量库：Chroma，Chroma 不可用时保留内存回退能力；PostgreSQL 提供稀疏检索。
+- 后端：Java 17、Spring Boot 4.1.2、Spring AI 2.0.2、Spring Data JPA。
+- 数据库：PostgreSQL、pgvector（HNSW 索引）、Flyway、Hibernate Schema Validate。
+- 检索：pgvector 语义检索 + PostgreSQL 稀疏检索 + 混合排序；向量数据已统一存库，不再部署 Chroma。
 - 流式基础设施：SSE、Redis Stream Buffer、进程内缓冲回退和模型熔断。
-- MCP：Spring AI MCP Server，Streamable HTTP。
+- MCP：Spring AI MCP Server，Streamable HTTP，默认关闭、`Bearer` 鉴权。
 - 文档处理：PDFBox、Apache POI、Jsoup、Tesseract OCR。
-- 前端：Vue、Vite、Yarn、Markdown-it、highlight.js、DOMPurify。
+- 前端：Vue 3、Vite、Yarn、Vitest、Markdown-it、highlight.js、DOMPurify。
 
 ## 运行前准备
 
@@ -121,8 +124,7 @@ RAG 最终回答使用四种路由标记：
 - Java 17。
 - Maven 3.6.3+。
 - Node.js 20+ 和 Yarn。
-- PostgreSQL。
-- Chroma。仓库不包含 Docker Compose 或 Dockerfile，需要自行部署。
+- PostgreSQL，并安装 `vector`（pgvector）扩展；应用使用 `public.vector` 与 `public.vector_cosine_ops`。
 - Tesseract 及 `chi_sim`、`eng` 语言包。只有图片或扫描 PDF OCR 时需要。
 
 macOS：
@@ -159,11 +161,10 @@ export BOCHA_API_KEY='博查 Web Search API Key'
 
 默认模型和服务配置在 `src/main/resources/application.properties`。管理员可通过 `/api/model-config/pool` 管理全局模型池并设置默认模型；用户可在前端「模型配置」页面或 `/api/model-config/me` 选择自己的模型模式（跟随默认 / 使用池模型 / 自定义），运行时按用户配置动态解析 ChatClient。
 
-当前默认 Chroma 地址是配置文件中的远程地址。连接本地 Chroma 时覆盖：
+向量检索已统一由 PostgreSQL + pgvector 承担，无需配置 Chroma 地址。数据库连接需要让应用同时看到业务 schema 与 `public` schema，例如：
 
 ```bash
-export CHROMA_HOST='http://localhost'
-export SPRING_AI_VECTORSTORE_CHROMA_CLIENT_PORT='8000'
+export POSTGRES_URL='jdbc:postgresql://localhost:5432/knowledge_assistant?currentSchema=my_knowledge_assistant,public'
 ```
 
 常用可选变量：
@@ -192,9 +193,13 @@ export SPRING_AI_VECTORSTORE_CHROMA_CLIENT_PORT='8000'
 | `PDF_BATCH_PAGES` | `50` | PDF 每批页数 |
 | `OCR_MAX_PAGES` | `5000` | PDF 最大总页数 |
 | `OCR_MAX_OCR_PAGES` | `50` | 单批 OCR 页数上限 |
-| `MANAGEMENT_SERVER_PORT` | `8081` | Actuator 管理端口 |
-| `CHROMA_HOST` | `http://175.178.229.209` | Chroma 服务地址；本地调试时改为 `http://localhost` |
-| `BOCHA_API_KEY` | 空 | 博查 Web Search API Key；未配置时联网搜索自动返回空结果 |
+| `MANAGEMENT_SERVER_PORT` | `8081` | Actuator 管理端口，绑定 `127.0.0.1` |
+| `MCP_ENABLED` | `false` | 是否启用 MCP Server；开启后仅接受 Bearer 凭证 |
+| `MEMORY_CONVERSATION_TTL` | `PT2H` | 进程内会话记忆 TTL |
+| `MEMORY_CONVERSATION_MAX_ENTRIES` | `1000` | 进程内会话记忆最大条目数，超限按 LRU 淘汰 |
+| `AI_SYNC_REQUEST_TIMEOUT_MS` | `120000` | eval 等同步模型调用超时 |
+| `TAVILY_API_KEY` | 空 | Tavily Web Search API Key，联网搜索主源 |
+| `BOCHA_API_KEY` | 空 | 博查 Web Search API Key，联网搜索备源；均未配置时返回空结果 |
 | `BOCHA_BASE_URL` | `https://api.bochaai.com` | 博查 Web Search API 地址 |
 | `BOCHA_SEARCH_COUNT` | `8` | 单次联网搜索返回条数 |
 | `REDIS_HOST` | 空 | 流式缓冲和熔断状态共享的 Redis 地址；为空时使用进程内实现 |
@@ -208,6 +213,9 @@ export SPRING_AI_VECTORSTORE_CHROMA_CLIENT_PORT='8000'
 | `AI_CB_STATE_BACKEND` | `auto` | 模型熔断状态后端：`auto`、`redis` 或 `memory` |
 | `AI_KEY_ENCRYPTION_SECRET` | 空 | 模型 API Key 加密密钥；生产环境建议配置 |
 | `WORKBENCH_EVAL_GATE_ENABLED` | `false` | 是否启用评测质量门禁 |
+| `EVAL_DEPLOY_GATE` | `0` | 发版门禁：`0` 关闭、`warn` 告警、`1` 强制阻断 |
+| `EVAL_GATE_SUITE` | `REGRESSION` | 发版门禁题库；线上当前使用 `SMOKE` |
+| `EVAL_GATE_TOKEN` | 空 | 发版门禁运维令牌，必须通过环境注入；详见 `docs/runbooks/eval-deploy-gate.md` |
 
 完整默认项见 `src/main/resources/application.properties`。
 
@@ -261,8 +269,16 @@ yarn dev
 
 ```bash
 cd frontend
+yarn install --frozen-lockfile
 yarn build
 yarn preview
+```
+
+注意：项目根目录没有 `package.json`，不能在根目录直接执行 `npm run build`。如果不想切换目录，可以从根目录执行：
+
+```bash
+yarn --cwd frontend install --frozen-lockfile
+npm --prefix frontend run build
 ```
 
 ## 统一教学助手接口
@@ -353,7 +369,9 @@ su - deploy -c 'sudo -n /usr/local/sbin/deploy-shihai --help'
 
 发版脚本不会要求 `sudo -n true`，也不会要求 `deploy` 用户免密执行任意 root 命令。后续发版只上传发布包并调用这个固定部署脚本；修改部署脚本本身时，需要重新手工安装一次。脚本会在发版前检查服务器脚本是否支持 `remote` 和 `cleanup` 子命令。
 
-只有服务器本地健康检查和公网健康检查都成功后，脚本才会删除旧的 release 和备份；任一检查失败时，旧版本仍会保留用于回滚。
+只有服务器本地健康检查、发版评测门禁和公网健康检查都成功后，脚本才会删除旧的 release 和备份；任一检查失败时，旧版本仍会保留用于回滚。门禁配置见 `docs/runbooks/eval-deploy-gate.md`。
+
+> 维护提醒：`deploy-shihai install <新脚本>` 会替换 `/usr/local/sbin/deploy-shihai` 本身。临时维护脚本必须在一次 sudo 调用内完成「执行 + 自恢复」，否则之后无法再用 `deploy-shihai install` 恢复干净版（sudoers 只允许调用这个固定路径）。
 
 ## 从 zhihai 迁移到 shihai
 
@@ -562,7 +580,7 @@ Teaching Agent 的当前教学检查和实践状态保存在 PostgreSQL 的 `tea
 | 学习记录投影事件 | `learning_record_outbox` | Markdown 投影 | 支持租约、重试和多实例 `SKIP LOCKED` 抢占 |
 | 正式笔记投影事件 | `formal_note_outbox` | Markdown 与 RAG 投影 | 数据库提交成功后异步执行，投影失败可重试 |
 
-写入链路遵循“事实先提交、派生物异步生成”：业务请求先在 PostgreSQL 中保存学习记录或正式笔记，并在同一事务中写入 Outbox 事件；数据库调度器负责周期性抢占事件。文件、`document_indexes`、`document_chunks` 和 Chroma 出现故障时，不回滚已经提交的业务事实，而是记录失败并等待重试。应用本地 `docs/` 目录目前仍用于兼容导出和开发环境投影，生产环境应使用持久化卷或对象存储，并单独持久化检索副本。
+写入链路遵循“事实先提交、派生物异步生成”：业务请求先在 PostgreSQL 中保存学习记录或正式笔记，并在同一事务中写入 Outbox 事件；数据库调度器负责周期性抢占事件。文件、`document_indexes`、`document_chunks` 或 pgvector 写入出现故障时，不回滚已经提交的业务事实，而是记录失败并等待重试。应用本地 `docs/` 目录目前仍用于兼容导出和开发环境投影，生产环境应使用持久化卷或对象存储，并单独持久化检索副本。
 
 会话接口：
 
@@ -628,7 +646,7 @@ bash eval/run-deterministic-evals.sh
 eval/templates/
 ```
 
-真实模型评测需要 PostgreSQL、Chroma、模型 API Key 和评测数据：
+真实模型评测需要 PostgreSQL + pgvector、模型 API Key 和评测数据：
 
 ```bash
 mvn -DskipTests package
@@ -643,14 +661,16 @@ java -jar target/my-knowledge-assistant-0.0.1-SNAPSHOT.jar --app.mode=eval
 mvn test
 ```
 
-前端生产构建：
+前端校验与生产构建（必须在 `frontend/` 目录执行）：
 
 ```bash
 cd frontend
+yarn lint
+yarn test        # Vitest，当前 43 例
 yarn build
 ```
 
-仓库当前没有独立的前端单元测试、Lint 或 TypeScript 检查命令。代码修改后建议至少执行以上两项。
+代码修改后应至少跑完 lint、测试和生产构建；发版脚本会在本地重新执行后端 `clean package` 与前端构建。
 
 ## 数据库、日志和监控
 
@@ -694,11 +714,12 @@ logs/                 Log4j2 日志
 target/               Maven 构建产物
 ```
 
-Actuator 默认绑定 `127.0.0.1:8081`，仅暴露健康和信息端点：
+Actuator 默认绑定 `127.0.0.1:8081`，暴露健康、信息和 Prometheus 指标端点：
 
 ```text
 /actuator/health
 /actuator/info
+/actuator/prometheus
 ```
 
 日志会记录请求 ID、接口耗时、任务阶段、模型调用和错误摘要，并自动脱敏密码、Token、Authorization 等字段。不要把真实 API Key、数据库密码或生产数据提交到仓库。
@@ -766,7 +787,7 @@ Actuator 默认绑定 `127.0.0.1:8081`，仅暴露健康和信息端点：
 
 ## MCP 知识库服务
 
-项目内置 Spring AI MCP Server，协议为 Streamable HTTP，默认端点为 `POST /mcp`。当前只注册三个知识库只读工具：
+项目内置 Spring AI MCP Server，协议为 Streamable HTTP，默认端点为 `POST /mcp`。能力默认关闭，需设置 `MCP_ENABLED=true` 启用。当前只注册三个知识库只读工具：
 
 | 工具 | 用途 |
 | --- | --- |
@@ -774,10 +795,11 @@ Actuator 默认绑定 `127.0.0.1:8081`，仅暴露健康和信息端点：
 | `list_documents` | 列出当前用户可见的已索引文档 |
 | `get_document` | 按文档 ID 读取当前用户可访问的整篇文档 |
 
-MCP 请求必须通过鉴权。服务支持两种凭证：
+MCP 请求必须通过鉴权。当前仅接受一种凭证：
 
 - `Authorization: Bearer <mcp_xxx>`：MCP API Key，适合外部 MCP 客户端。
-- 现有登录会话 Cookie 或会话令牌：适合网页端调试。
+
+普通登录会话 Cookie 与原始 `Authorization` 值已不再被 MCP 端点接受；`McpAuthFilter` 只处理 `Bearer` 前缀。
 
 API Key 通过登录会话管理，明文只在签发响应中返回一次，数据库只保存 SHA-256 哈希：
 
@@ -812,9 +834,9 @@ docs/                                 知识库源文档、投影文件和设计
 
 ## 常见问题
 
-### Chroma collection 不存在
+### pgvector 检索异常
 
-确认 Chroma 地址、租户、数据库和 collection 配置正确，并确认应用拥有创建 collection 的权限。默认 collection 名称为 `knowledge_assistant`。
+确认 PostgreSQL 已安装 `vector` 扩展，且 JDBC URL 的 `currentSchema` 同时包含业务 schema 和 `public`（例如 `my_knowledge_assistant,public`）。向量列、HNSW 索引和相似度运算符均使用 `public.vector` / `public.vector_cosine_ops` 显式限定。可用 `/api/health` 检查 `vectorStore=pgvector` 与 `storeReachable`。
 
 ### 模型调用失败
 
@@ -824,7 +846,7 @@ docs/                                 知识库源文档、投影文件和设计
 
 全局默认模型通过 `/api/model-config/pool` 查看；管理员可在此检查默认模型的启用状态和 API 配置。
 
-最后确认 PostgreSQL、Chroma 和 `application.properties` 中的兜底模型参数正常。应用会在可配置范围内重试或使用本地保守回答，但这不代表外部模型配置已经正常。
+最后确认 PostgreSQL + pgvector 和 `application.properties` 中的兜底模型参数正常。应用会在可配置范围内重试或使用本地保守回答，但这不代表外部模型配置已经正常。
 
 ### OCR 失败
 
