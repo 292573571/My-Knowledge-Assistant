@@ -28,16 +28,19 @@ public class WikiPageController {
     private final WikiPageExportService exportService;
     private final WikiDraftTaskService draftTaskService;
     private final WikiLintService lintService;
+    private final WikiBatchIngestService batchIngestService;
 
     public WikiPageController(WikiPageService wikiPageService, WorkspaceService workspaceService,
                               WikiImportTaskService importTaskService, WikiPageExportService exportService,
-                              WikiDraftTaskService draftTaskService, WikiLintService lintService) {
+                              WikiDraftTaskService draftTaskService, WikiLintService lintService,
+                              WikiBatchIngestService batchIngestService) {
         this.wikiPageService = wikiPageService;
         this.workspaceService = workspaceService;
         this.importTaskService = importTaskService;
         this.exportService = exportService;
         this.draftTaskService = draftTaskService;
         this.lintService = lintService;
+        this.batchIngestService = batchIngestService;
     }
 
     /** 文档 → 笔记 AI 沉淀：受理异步任务，前端轮询 GET /draft/{taskId}。 */
@@ -80,6 +83,41 @@ public class WikiPageController {
         workspaceService.access(user, workspaceId);
         return lintService.lint(workspaceId);
     }
+
+    /**
+     * 批量沉淀（LLM Wiki 的 Ingest）：把空间内已有文档一次性生成 wiki 页面。
+     * 异步执行，前端轮询 {@code GET /batch-ingest/{taskId}} 获取逐篇进度。
+     */
+    @PostMapping("/batch-ingest")
+    public java.util.Map<String, String> submitBatchIngest(@RequestParam String workspaceId,
+                                                           @RequestBody(required = false) BatchIngestRequest body,
+                                                           HttpServletRequest request) {
+        AppUser user = user(request);
+        workspaceService.access(user, workspaceId);
+        String taskId = batchIngestService.submit(user, workspaceId,
+                body == null ? null : body.documentIds(),
+                body == null ? null : body.overwrite(),
+                body == null ? null : body.limit());
+        return java.util.Map.of("taskId", taskId);
+    }
+
+    /** 轮询批量沉淀进度：RUNNING / SUCCEEDED / FAILED，含逐篇结果。 */
+    @GetMapping("/batch-ingest/{taskId}")
+    public WikiBatchIngestService.View batchIngestTask(@PathVariable String taskId,
+                                                       @RequestParam String workspaceId,
+                                                       HttpServletRequest request) {
+        AppUser user = user(request);
+        workspaceService.access(user, workspaceId);
+        WikiBatchIngestService.View view = batchIngestService.poll(user, taskId);
+        if (view == null) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.NOT_FOUND, "批量沉淀任务不存在或已过期，请重新发起。");
+        }
+        return view;
+    }
+
+    /** 批量沉淀请求体：documentIds 为空表示全空间；overwrite 默认 false；limit 默认 10、上限 50。 */
+    public record BatchIngestRequest(java.util.List<String> documentIds, Boolean overwrite, Integer limit) { }
 
     @GetMapping("/draft/{taskId}")
     public WikiDraftTaskService.DraftTaskView draftTask(@PathVariable String taskId,

@@ -14,6 +14,10 @@ public interface WikiPageRepository extends JpaRepository<WikiPageEntity, String
 
     Optional<WikiPageEntity> findByWorkspaceIdAndTitleIgnoreCase(String workspaceId, String title);
 
+    /** 批量沉淀的幂等查询：同一份来源文档已沉淀过的页面（可能被用户手工改过）。 */
+    Optional<WikiPageEntity> findFirstByWorkspaceIdAndSourceTypeAndSourceRefOrderByUpdatedAtDesc(
+            String workspaceId, String sourceType, String sourceRef);
+
     List<WikiPageEntity> findByParentId(String parentId);
 
     long countByWorkspaceIdAndSlug(String workspaceId, String slug);

@@ -10,6 +10,8 @@ import {
   fetchWikiImportTask,
   exportWikiPagesZip,
   lintWikiPages,
+  requestBatchIngest,
+  fetchBatchIngestTask,
   updateWikiPage
 } from '../api/wikiPageApi'
 import { renderMarkdown } from '../utils/markdown'
@@ -59,6 +61,8 @@ const importing = ref(false)
 const exporting = ref(false)
 const linting = ref(false)
 const lintReport = ref(null)
+const batchRunning = ref(false)
+const batchView = ref(null)
 const importInput = ref(null)
 
 const draft = ref({ title: '', slug: '', parentId: '', contentMd: '' })
@@ -266,6 +270,57 @@ async function runLint() {
 }
 
 const lintTypeLabels = { 断链: '断链', 孤立页: '孤立页', 待核实: '待核实', 矛盾: '矛盾' }
+
+const batchStatusLabels = { SUCCEEDED: '已生成', SKIPPED: '已跳过', FAILED: '失败' }
+const BATCH_POLL_INTERVAL_MS = 2000
+const BATCH_POLL_MAX_MS = 30 * 60 * 1000
+
+// 批量沉淀（LLM Wiki Ingest）：把知识库里已有文档一次性生成知识页。
+// 已沉淀过的文档默认跳过（保留用户手工修改），失败逐篇隔离，不中断整批。
+async function startBatchIngest() {
+  if (batchRunning.value || !workspaceId.value) return
+  batchRunning.value = true
+  error.value = ''
+  notice.value = ''
+  batchView.value = {
+    status: 'RUNNING', total: 0, processed: 0,
+    succeeded: 0, skipped: 0, failed: 0, current: '', items: []
+  }
+  try {
+    const accepted = await requestBatchIngest(workspaceId.value, { limit: 10 })
+    const finished = await pollBatchIngest(workspaceId.value, accepted.taskId)
+    batchView.value = finished
+    // 局部刷新目录，不走 load()，避免清空当前正在编辑的内容
+    pages.value = await fetchWikiPages(workspaceId.value)
+    notice.value = `批量沉淀完成：成功 ${finished.succeeded} 篇，跳过 ${finished.skipped} 篇，失败 ${finished.failed} 篇。`
+  } catch (exception) {
+    error.value = formatApiError(exception, '批量沉淀失败。')
+    batchView.value = null
+  } finally {
+    batchRunning.value = false
+  }
+}
+
+async function pollBatchIngest(workspace, taskId) {
+  const deadline = Date.now() + BATCH_POLL_MAX_MS
+  for (;;) {
+    await new Promise(resolve => setTimeout(resolve, BATCH_POLL_INTERVAL_MS))
+    const task = await fetchBatchIngestTask(workspace, taskId)
+    batchView.value = task
+    if (task.status === 'SUCCEEDED') return task
+    if (task.status === 'FAILED') {
+      throw Object.assign(new Error(task.error || '批量沉淀任务执行失败。'), { retryable: false })
+    }
+    if (Date.now() > deadline) throw new Error('批量沉淀超时，请稍后到笔记列表中确认结果。')
+  }
+}
+
+function openBatchResult(pageId) {
+  if (!pageId) return
+  batchView.value = null
+  const node = pages.value.find(page => page.id === pageId)
+  if (node) selectPage(node)
+}
 
 function openLintTarget(pageId) {
   if (!pageId) return
@@ -488,6 +543,13 @@ onMounted(load)
         <button
           type="button"
           class="wiki-btn ghost wiki-lint-btn"
+          :disabled="!workspaceId || batchRunning"
+          title="把知识库里已有的文档批量生成知识笔记（已沉淀过的会跳过）"
+          @click="startBatchIngest"
+        >{{ batchRunning ? '沉淀中…' : '批量沉淀' }}</button>
+        <button
+          type="button"
+          class="wiki-btn ghost wiki-lint-btn"
           :disabled="!workspaceId || linting"
           title="扫描断链、孤立页、过时内容与矛盾结论（只报告，不改动）"
           @click="runLint"
@@ -513,6 +575,41 @@ onMounted(load)
             class="wiki-lint-related"
             @click="openLintTarget(issue.relatedPageId)"
           >查看相关页</button>
+        </li>
+      </ul>
+    </div>
+
+    <div v-if="batchView" class="wiki-lint-panel wiki-batch-panel" role="dialog" aria-label="批量沉淀进度">
+      <div class="wiki-lint-head">
+        <strong>批量沉淀</strong>
+        <span class="wiki-lint-meta">
+          <template v-if="batchView.status === 'RUNNING'">
+            处理中 {{ batchView.processed }}/{{ batchView.total }} · 成功 {{ batchView.succeeded }} · 跳过 {{ batchView.skipped }} · 失败 {{ batchView.failed }}<template v-if="batchView.current"> · 当前：{{ batchView.current }}</template>
+          </template>
+          <template v-else>
+            已结束 · 共 {{ batchView.total }} 篇 · 成功 {{ batchView.succeeded }} · 跳过 {{ batchView.skipped }} · 失败 {{ batchView.failed }}
+          </template>
+        </span>
+        <button type="button" :disabled="batchRunning" @click="batchView = null">关闭</button>
+      </div>
+      <div
+        class="wiki-batch-bar"
+        role="progressbar"
+        :aria-valuenow="batchView.processed"
+        aria-valuemin="0"
+        :aria-valuemax="batchView.total || 1"
+      >
+        <span :style="{ width: `${batchView.total ? Math.round((batchView.processed / batchView.total) * 100) : 0}%` }" />
+      </div>
+      <p v-if="batchView.status === 'RUNNING' && !batchView.items.length" class="wiki-batch-hint">
+        正在规划页面标题，随后逐篇生成（每篇约需 10-20 秒）…
+      </p>
+      <ul v-if="batchView.items.length" class="wiki-lint-list">
+        <li v-for="item in batchView.items" :key="item.documentId" :class="`batch-${item.status}`">
+          <span class="wiki-lint-kind">{{ batchStatusLabels[item.status] || item.status }}</span>
+          <span class="wiki-lint-detail">{{ item.fileName }}</span>
+          <button v-if="item.pageId" type="button" class="wiki-lint-page" @click="openBatchResult(item.pageId)">{{ item.pageTitle }}</button>
+          <span v-else-if="item.error" class="wiki-batch-error">{{ item.error }}</span>
         </li>
       </ul>
     </div>
@@ -1106,6 +1203,30 @@ onMounted(load)
   font-size: 12px;
   cursor: pointer;
   color: var(--wk-ink);
+}
+
+.wiki-batch-bar {
+  height: 6px;
+  margin: 0 0 10px;
+  border-radius: 999px;
+  background: #e8eef7;
+  overflow: hidden;
+}
+.wiki-batch-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--wk-green);
+  transition: width 0.3s ease;
+}
+.wiki-batch-hint { margin: 0; color: #67728a; font-size: 12.5px; }
+.batch-SKIPPED .wiki-lint-kind { background: #eef1f6; color: #67728a; }
+.batch-FAILED .wiki-lint-kind { background: #fdf0ee; color: #b4392f; }
+.wiki-batch-error {
+  flex: 1;
+  color: #b4392f;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
 }
 
 .wiki-import-input {

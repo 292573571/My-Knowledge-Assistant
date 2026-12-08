@@ -86,6 +86,21 @@ export function lintWikiPages(workspaceId) {
   }, '知识体检失败。')
 }
 
+// 批量沉淀（LLM Wiki Ingest）：把空间内已有文档一次性生成 wiki 页面，立即返回 { taskId }。
+// body: { documentIds?: string[], overwrite?: boolean, limit?: number }
+export function requestBatchIngest(workspaceId, body = {}) {
+  return request(`/api/wiki-pages/batch-ingest?workspaceId=${encodeURIComponent(workspaceId || '')}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  }, '批量沉淀任务提交失败。')
+}
+
+// 轮询批量沉淀进度：RUNNING / SUCCEEDED / FAILED，含逐篇结果（成功/跳过/失败）。
+export function fetchBatchIngestTask(workspaceId, taskId) {
+  return request(`/api/wiki-pages/batch-ingest/${encodeURIComponent(taskId)}?workspaceId=${encodeURIComponent(workspaceId || '')}`, {}, '批量沉淀进度查询失败。')
+}
+
 // 一键导出空间内全部 Wiki 页面为 Markdown zip。
 export async function exportWikiPagesZip(workspaceId) {
   let response

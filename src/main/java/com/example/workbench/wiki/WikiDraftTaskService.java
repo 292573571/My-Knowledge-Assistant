@@ -151,7 +151,7 @@ public class WikiDraftTaskService {
                 return;
             }
             String output = chatClient.prompt().user(prompt(context)).call().content();
-            Draft draft = parseDraft(output);
+            WikiDraftParser.Draft draft = WikiDraftParser.parse(objectMapper, output);
             entry.title = draft.title().strip();
             entry.contentMd = draft.contentMd();
             entry.status = "SUCCEEDED";
@@ -166,7 +166,7 @@ public class WikiDraftTaskService {
                              String question, String answer, List<String> sources) {
         try {
             String output = chatClient.prompt().user(chatPrompt(question, answer, sources)).call().content();
-            Draft draft = parseDraft(output);
+            WikiDraftParser.Draft draft = WikiDraftParser.parse(objectMapper, output);
             entry.title = draft.title().strip();
             entry.contentMd = draft.contentMd();
             entry.status = "SUCCEEDED";
@@ -177,20 +177,6 @@ public class WikiDraftTaskService {
         }
     }
 
-    private Draft parseDraft(String output) {
-        Draft draft;
-        try {
-            draft = objectMapper.readValue(cleanJson(output), Draft.class);
-        } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
-            throw new IllegalStateException("模型返回的 JSON 无法解析", exception);
-        }
-        if (draft == null || draft.title() == null || draft.title().isBlank()
-                || draft.contentMd() == null || draft.contentMd().isBlank()) {
-            throw new IllegalStateException("模型返回内容不完整");
-        }
-        return draft;
-    }
-
     private void fail(Entry entry, String taskId, String source, Exception exception) {
         entry.status = "FAILED";
         entry.error = exception.getClass().getSimpleName();
@@ -199,7 +185,7 @@ public class WikiDraftTaskService {
     }
 
     /** 拉取文档全部切片（带可见性过滤），按序拼接并截断到上下文上限。 */
-    private String loadDocumentContext(AppUser user, String workspaceId, String documentId) {
+    String loadDocumentContext(AppUser user, String workspaceId, String documentId) {
         var workspace = workspaceService.access(user, workspaceId);
         Set<String> readable = workspaceService.effectiveReadableWorkspaceIds(user, workspace.workspaceId());
         boolean scoped = readable != null && !readable.isEmpty();
@@ -313,24 +299,6 @@ public class WikiDraftTaskService {
         if (text == null || text.length() <= MAX_CONTEXT_CHARS) return text == null ? "" : text;
         return text.substring(0, MAX_CONTEXT_CHARS) + "\n…（内容过长已截断）";
     }
-
-    private String cleanJson(String output) {
-        if (output == null) return "";
-        String cleaned = output.trim();
-        if (cleaned.startsWith("```json")) {
-            cleaned = cleaned.substring("```json".length()).trim();
-        } else if (cleaned.startsWith("```")) {
-            cleaned = cleaned.substring("```".length()).trim();
-        }
-        if (cleaned.endsWith("```")) {
-            cleaned = cleaned.substring(0, cleaned.length() - "```".length()).trim();
-        }
-        int start = cleaned.indexOf('{');
-        int end = cleaned.lastIndexOf('}');
-        return start >= 0 && end > start ? cleaned.substring(start, end + 1) : cleaned;
-    }
-
-    private record Draft(String title, String contentMd) { }
 
     private String text(Object value) {
         return value == null ? "" : value.toString().strip();
