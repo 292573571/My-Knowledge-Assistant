@@ -4,10 +4,15 @@ import { getActiveWorkspaceId } from './workspaceApi'
 
 async function request(path, options = {}, fallback = '学习助手请求失败。') {
   try {
+    // FormData 必须由浏览器自动带 boundary，不能手动设置 Content-Type。
+    const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData
+    const headers = isFormData
+      ? options.headers
+      : (options.body === undefined ? options.headers : { 'Content-Type': 'application/json', ...options.headers })
     const response = await fetch(path, {
       ...options,
       credentials: 'include',
-      headers: authHeaders(options.body === undefined ? options.headers : { 'Content-Type': 'application/json', ...options.headers })
+      headers: authHeaders(headers)
     })
     if (!response.ok) throw await apiErrorFromResponse(response, fallback)
     return response.status === 204 ? null : response.json()
@@ -182,4 +187,17 @@ export function stopLearningSession(sessionId, workspaceId = getActiveWorkspaceI
   return request(`/api/learning-assistant/sessions/${encodeURIComponent(sessionId)}/stop?workspaceId=${encodeURIComponent(workspaceId || '')}`, {
     method: 'POST'
   }, '停止学习请求失败。')
+}
+
+/**
+ * 截图 OCR：把图片转成文本，供聊天随消息发送。
+ * 后端限制 PNG/JPEG、单张 10MB、4000 万像素，识别结果最多 8000 字。
+ */
+export function ocrChatImage(file) {
+  const body = new FormData()
+  body.append('file', file)
+  return request('/api/learning-assistant/attachments/ocr', {
+    method: 'POST',
+    body
+  }, '图片识别失败，请换一张更清晰的截图。')
 }

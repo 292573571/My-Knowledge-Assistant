@@ -9,6 +9,7 @@ import com.example.workbench.modelconfig.ModelConfigContext;
 import com.example.workbench.modelconfig.ModelConfigService;
 import com.example.workbench.modelconfig.ModelSpec;
 import com.example.workbench.observability.ModelUsageRecorder;
+import com.example.workbench.rag.PromptBudget;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -45,9 +46,8 @@ import org.springframework.web.server.ResponseStatusException;
 public class TeachingAgentService {
     private static final Logger log = LoggerFactory.getLogger(TeachingAgentService.class);
 
-    /** 讲解正文较长，教学历史只取最近几轮并逐条截断，避免挤占生成窗口。 */
+    /** 讲解正文较长，教学历史只取最近几轮，再由统一预算逐条裁剪。 */
     private static final int TEACHING_HISTORY_ROUNDS = 3;
-    private static final int TEACHING_HISTORY_MAX_CHARS = 1200;
 
     private static final String SYSTEM_PROMPT = """
             你是当前知识空间的教学 Agent，目标是帮助用户真正理解一个知识点，而不是一次输出完整课程。
@@ -81,6 +81,8 @@ public class TeachingAgentService {
 
     private final ChatClient chatClient;
     private final ConversationContextStore conversationContextStore;
+    /** 单元测试直接构造本服务时使用默认预算；Spring 环境下由 setter 注入配置化实例。 */
+    private PromptBudget promptBudget = PromptBudget.defaults();
     private final ObjectMapper objectMapper;
     private final TeachingReadOnlyService readOnlyService;
     private final TeachingCheckService checkService;
@@ -116,6 +118,11 @@ public class TeachingAgentService {
     @Autowired(required = false)
     public void setAiExecutor(@Qualifier("aiTaskExecutor") Executor aiExecutor) {
         this.aiExecutor = aiExecutor;
+    }
+
+    @Autowired(required = false)
+    public void setPromptBudget(PromptBudget promptBudget) {
+        if (promptBudget != null) this.promptBudget = promptBudget;
     }
 
     /** 用量采集器允许缺席（单测切片），缺失时静默跳过，不影响讲解主链路。 */
@@ -207,24 +214,34 @@ public class TeachingAgentService {
         }
         ChatMessage last = recent.get(recent.size() - 1);
         String lastContent = last.content() == null ? "" : last.content().strip();
-        if (currentQuestion != null && "user".equalsIgnoreCase(last.role())
-                && currentQuestion.strip().equals(lastContent)) {
+        if ("user".equalsIgnoreCase(last.role()) && isCurrentQuestion(lastContent, currentQuestion)) {
             recent = recent.subList(0, recent.size() - 1);
         }
+        // 与问答链路共用同一份预算：历史按 token 从最旧开始裁剪，单条超长也只保留首尾。
+        recent = promptBudget.compressHistory(recent);
         List<Message> messages = new ArrayList<>();
         for (ChatMessage message : recent) {
             String content = message.content() == null ? "" : message.content().strip();
             if (content.isEmpty()) {
                 continue;
             }
-            if (content.length() > TEACHING_HISTORY_MAX_CHARS) {
-                content = content.substring(0, TEACHING_HISTORY_MAX_CHARS) + "…";
-            }
             messages.add("user".equalsIgnoreCase(message.role())
                     ? new UserMessage(content)
                     : new AssistantMessage(content));
         }
         return messages;
+    }
+
+    /**
+     * 历史里落库的是用户原文，本次送入模型的是压缩后的文本；长输入时两者不再完全相等，
+     * 因此用开头片段判断是否为同一轮，避免当前问题在历史里重复注入一遍。
+     */
+    private boolean isCurrentQuestion(String lastContent, String currentQuestion) {
+        if (currentQuestion == null || currentQuestion.isBlank()) return false;
+        String current = currentQuestion.strip();
+        if (lastContent.equals(current)) return true;
+        int prefix = Math.min(120, Math.min(lastContent.length(), current.length()));
+        return prefix >= 20 && lastContent.regionMatches(0, current, 0, prefix);
     }
 
     public TeachingAgentResult chat(AppUser user, WorkspaceAccessContext access, TeachingAgentRequest request) {

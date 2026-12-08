@@ -43,6 +43,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -64,6 +66,7 @@ public class LearningAssistantController {
         return thread;
     });
     private Executor streamExecutor = Runnable::run;
+    private ChatImageOcrService chatImageOcrService;
 
     public LearningAssistantController(LearningAssistantService service,
                                        ConversationExecutionRegistry executionRegistry,
@@ -89,10 +92,28 @@ public class LearningAssistantController {
         this.streamExecutor = streamExecutor;
     }
 
+    @Autowired(required = false)
+    public void setChatImageOcrService(ChatImageOcrService chatImageOcrService) {
+        this.chatImageOcrService = chatImageOcrService;
+    }
+
     @PostMapping
     public LearningAssistantSessionResponse create(@Valid @RequestBody LearningAssistantSessionRequest request,
                                                    HttpServletRequest httpRequest) {
         return service.createSession(user(httpRequest), request);
+    }
+
+    /**
+     * 截图 OCR：把图片转成文本供聊天使用。鉴权由 AuthFilter 统一负责（路径以 /api/ 开头），
+     * 图片大小、格式与像素上限在 service 与 ImageDocumentParser 中校验。
+     */
+    @PostMapping(path = "/attachments/ocr", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ChatImageOcrResponse ocrAttachment(@RequestPart("file") MultipartFile file) {
+        if (chatImageOcrService == null) {
+            throw new org.springframework.web.server.ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "图片识别服务暂不可用");
+        }
+        return chatImageOcrService.recognize(file);
     }
 
     @GetMapping
@@ -376,6 +397,16 @@ public class LearningAssistantController {
             }
             return payload;
         }
+        // 厂商的「输入过长」是 400，不能按模型不可用处理：重试一定失败，必须给出可操作建议。
+        if (isInputTooLong(exception)) {
+            payload.put("message", "这次输入超出模型可处理长度，系统已自动压缩仍未完成。"
+                    + "建议把长内容拆成多条提问，或先上传为文档后再提问。");
+            payload.put("errorType", "input_too_long");
+            payload.put("status", HttpStatus.PAYLOAD_TOO_LARGE.value());
+            payload.put("retryable", false);
+            payload.put("requestId", requestId);
+            return payload;
+        }
         // 区分模型超时与一般异常，前端可给更具体的提示。
         if (isTimeoutException(exception)) {
             payload.put("message", "模型响应超时,请稍后重试或切换其他模型");
@@ -418,8 +449,43 @@ public class LearningAssistantController {
         return null;
     }
 
-    private boolean isModelOrNetworkFailure(Throwable throwable) {
+    /**
+     * 识别模型厂商的「输入过长」错误：HTTP 400/413，或错误体包含 20015 / context_length_exceeded 等关键词。
+     * 这类错误不可重试，必须和「模型服务不可用」区分开。
+     */
+    private boolean isInputTooLong(Throwable throwable) {
         Throwable current = throwable;
+        while (current != null) {
+            if (current instanceof org.springframework.web.client.HttpStatusCodeException statusException) {
+                int status = statusException.getStatusCode().value();
+                String body = statusException.getResponseBodyAsString();
+                if (status == HttpStatus.PAYLOAD_TOO_LARGE.value()
+                        || (status == HttpStatus.BAD_REQUEST.value() && mentionsInputLimit(body))) {
+                    return true;
+                }
+            }
+            if (mentionsInputLimit(current.getMessage())) return true;
+            if (current.getCause() == current) break;
+            current = current.getCause();
+        }
+        return false;
+    }
+
+    private boolean mentionsInputLimit(String text) {
+        if (text == null || text.isBlank()) return false;
+        String lower = text.toLowerCase(java.util.Locale.ROOT);
+        return lower.contains("20015")
+                || lower.contains("context_length_exceeded")
+                || lower.contains("context length")
+                || lower.contains("maximum context")
+                || lower.contains("too many tokens")
+                || lower.contains("input is too long")
+                || lower.contains("input too long")
+                || lower.contains("prompt is too long")
+                || lower.contains("exceeds the maximum");
+    }
+
+    private boolean isModelOrNetworkFailure(Throwable throwable) {        Throwable current = throwable;
         while (current != null) {
             String name = current.getClass().getName();
             if (name.contains("AiModelCallException")

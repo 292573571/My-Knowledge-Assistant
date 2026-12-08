@@ -6,7 +6,8 @@ import jakarta.validation.constraints.Size;
 
 public record LearningAssistantMessageRequest(
         @NotBlank(message = "workspaceId 不能为空") @Size(max = 120, message = "workspaceId 不能超过 120 个字符") String workspaceId,
-        @NotBlank(message = "message 不能为空") @Size(max = 32000, message = "message 不能超过 32000 个字符") String message,
+        // 允许「长文本 + 最多 3 张截图 OCR」的组合；真正的模型预算由 PromptBudget 统一压缩。
+        @NotBlank(message = "message 不能为空") @Size(max = 60000, message = "message 不能超过 60000 个字符") String message,
         LearningMode mode,
         Long modelId,
         LearningIntent intent,

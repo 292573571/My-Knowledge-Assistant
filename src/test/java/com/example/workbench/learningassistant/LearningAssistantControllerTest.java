@@ -9,11 +9,14 @@ import com.example.workbench.config.ModelProviderException;
 import com.example.workbench.modelconfig.ModelConfigContext;
 import com.example.workbench.streaming.StreamSessionStore;
 import java.net.ConnectException;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpHeaders;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.http.HttpStatus;
 
@@ -77,6 +80,21 @@ class LearningAssistantControllerTest {
         assertThat(payload.get("status")).isEqualTo(502);
         assertThat(payload.get("retryable")).isEqualTo(true);
         assertThat(payload.get("requestId")).isEqualTo("request-1");
+    }
+
+    @Test
+    void classifiesProviderInputLimitAsNonRetryable() {
+        HttpClientErrorException exception = HttpClientErrorException.create(
+                HttpStatus.BAD_REQUEST, "Bad Request", HttpHeaders.EMPTY,
+                "{\"code\":20015,\"message\":\"input is too long\"}".getBytes(StandardCharsets.UTF_8),
+                StandardCharsets.UTF_8);
+
+        Map<String, Object> payload = errorPayload(new CompletionException(exception));
+
+        assertThat(payload.get("errorType")).isEqualTo("input_too_long");
+        assertThat(payload.get("status")).isEqualTo(413);
+        assertThat(payload.get("retryable")).isEqualTo(false);
+        assertThat(payload.get("message")).asString().contains("拆成多条");
     }
 
     @SuppressWarnings("unchecked")

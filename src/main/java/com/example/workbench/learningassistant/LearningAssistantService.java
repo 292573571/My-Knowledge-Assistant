@@ -17,6 +17,7 @@ import com.example.workbench.workspace.WorkspaceAccessContext;
 import com.example.workbench.workspace.WorkspaceService;
 import com.example.workbench.workbench.WorkbenchChatRequest;
 import com.example.workbench.workbench.WorkbenchChatResponse;
+import com.example.workbench.rag.PromptBudget;
 import com.example.workbench.rag.RagSource;
 import com.example.workbench.rag.RagAnswerRoute;
 import java.util.List;
@@ -34,6 +35,7 @@ import org.springframework.data.domain.Sort;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -44,9 +46,6 @@ import org.springframework.web.server.ResponseStatusException;
 public class LearningAssistantService {
     private static final Pattern GUIDED_INTENT = Pattern.compile(
             "(教我|讲解|解释(?:一下|一下子)?|带我学|开始学|学习一下|检查我|考考我|练习一下|做练习)");
-    private static final int MODEL_INPUT_MAX_CHARS = 24_000;
-    private static final int MODEL_INPUT_HEAD_CHARS = 16_000;
-    private static final int MODEL_INPUT_TAIL_CHARS = 8_000;
     private static final Logger log = LoggerFactory.getLogger(LearningAssistantService.class);
     private final ConversationService conversationService;
     private final WorkspaceService workspaceService;
@@ -55,6 +54,8 @@ public class LearningAssistantService {
     private final TeachingCheckService checkService;
     private final LearningSessionRepository sessionRepository;
     private final LearningRequestCoordinator requestCoordinator;
+    /** 单元测试直接 new 本服务时使用默认预算；Spring 环境下由 setter 注入配置化实例。 */
+    private PromptBudget promptBudget = PromptBudget.defaults();
 
     public LearningAssistantService(ConversationService conversationService, WorkspaceService workspaceService,
                                     com.example.workbench.workbench.WorkbenchChatService chatService,
@@ -69,6 +70,11 @@ public class LearningAssistantService {
         this.checkService = checkService;
         this.sessionRepository = sessionRepository;
         this.requestCoordinator = requestCoordinator;
+    }
+
+    @Autowired(required = false)
+    public void setPromptBudget(PromptBudget promptBudget) {
+        if (promptBudget != null) this.promptBudget = promptBudget;
     }
 
     @Transactional
@@ -293,16 +299,18 @@ public class LearningAssistantService {
         }
     }
 
+    /**
+     * 按模型上下文预算压缩输入。超限时保留开头与结尾并在中间显式标注省略，
+     * 既让请求能继续完成，也让用户知道内容被压缩过，而不是像旧实现那样静默丢弃。
+     */
     String guardModelInput(String message) {
-        if (message == null || message.length() <= MODEL_INPUT_MAX_CHARS) {
-            return message;
+        PromptBudget.Compression compression = promptBudget.compressInput(message);
+        if (compression.compressed()) {
+            log.warn("学习助手输入超出模型预算，已自动压缩 chars={} estimatedTokens={} budgetTokens={} omittedChars={}",
+                    message == null ? 0 : message.length(), compression.originalTokens(),
+                    compression.budgetTokens(), compression.omittedChars());
         }
-        int omitted = message.length() - MODEL_INPUT_HEAD_CHARS - MODEL_INPUT_TAIL_CHARS;
-        log.warn("学习助手输入超过模型单次上限 chars={} head={} tail={}", message.length(),
-                MODEL_INPUT_HEAD_CHARS, MODEL_INPUT_TAIL_CHARS);
-        return message.substring(0, MODEL_INPUT_HEAD_CHARS)
-                + "\n\n...(中间省略 " + omitted + " 个字符)...\n\n"
-                + message.substring(message.length() - MODEL_INPUT_TAIL_CHARS);
+        return compression.text();
     }
 
     private LearningIntent resolveIntent(LearningAssistantMessageRequest request) {

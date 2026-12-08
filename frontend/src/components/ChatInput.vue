@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { ocrChatImage } from '../api/learningAssistantApi'
 
 const props = defineProps({
   disabled: {
@@ -37,6 +38,10 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['send', 'stop', 'update:mode', 'update:modelId', 'manage-models'])
+const MAX_IMAGES = 3
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024
+const LONG_INPUT_WARN_CHARS = 16000
+
 const text = ref('')
 const isComposing = ref(false)
 const modeMenuOpen = ref(false)
@@ -44,6 +49,10 @@ const modelMenuOpen = ref(false)
 const modelQuery = ref('')
 const modeButton = ref(null)
 const modelButton = ref(null)
+const fileInput = ref(null)
+const attachments = ref([])
+const dragActive = ref(false)
+
 const modeLabel = computed(() => props.modeLabels[props.mode] || '选择模式')
 const modelLabel = computed(() => {
   if (props.modelId !== null && props.modelId !== undefined) {
@@ -66,6 +75,10 @@ const filteredVisibleModels = computed(() => {
   if (!query) return models
   return models.filter(model => `${model.name} ${model.model}`.toLowerCase().includes(query))
 })
+const recognizing = computed(() => attachments.value.some(item => item.status === 'loading'))
+const attachmentChars = computed(() => attachments.value.reduce((total, item) => total + (item.text ? item.text.length : 0), 0))
+const totalChars = computed(() => text.value.length + attachmentChars.value)
+const showLongInputHint = computed(() => totalChars.value >= LONG_INPUT_WARN_CHARS)
 
 const modeIcons = {
   AUTO: 'M7 5h10M5 9h14M7 13h10M9 17h6',
@@ -76,10 +89,17 @@ const modeIcons = {
 }
 
 function submit() {
+  if (recognizing.value) return
   const value = text.value.trim()
-  if (!value) return
-  emit('send', value)
+  const imageBlocks = attachments.value
+    .filter(item => item.status === 'ready' && item.text)
+    .map(item => `[图片文字]\n${item.text}`)
+  const fallback = imageBlocks.length ? '请阅读这张截图，说明其中的内容并回答其中的问题。' : ''
+  const payload = [value || fallback, ...imageBlocks].filter(Boolean).join('\n\n')
+  if (!payload) return
+  emit('send', payload)
   text.value = ''
+  clearAttachments()
 }
 
 function onKeydown(event) {
@@ -109,6 +129,85 @@ function manageModels() {
   emit('manage-models')
 }
 
+function triggerPick() {
+  if (props.disabled || attachments.value.length >= MAX_IMAGES) return
+  fileInput.value?.click()
+}
+
+function onFileChange(event) {
+  const files = Array.from(event.target.files || [])
+  event.target.value = ''
+  handleFiles(files)
+}
+
+function onPaste(event) {
+  const files = Array.from(event.clipboardData?.items || [])
+    .filter(item => item.kind === 'file' && item.type.startsWith('image/'))
+    .map(item => item.getAsFile())
+    .filter(Boolean)
+  if (!files.length) return
+  event.preventDefault()
+  handleFiles(files)
+}
+
+function onDrop(event) {
+  dragActive.value = false
+  handleFiles(Array.from(event.dataTransfer?.files || []))
+}
+
+async function handleFiles(files) {
+  if (props.disabled) return
+  const images = files.filter(file => ['image/png', 'image/jpeg'].includes(file.type))
+  const room = MAX_IMAGES - attachments.value.length
+  for (const file of images.slice(0, Math.max(0, room))) {
+    if (file.size > MAX_IMAGE_BYTES) {
+      attachments.value.push({
+        id: `${Date.now()}-${Math.random()}`,
+        name: file.name,
+        preview: '',
+        text: '',
+        status: 'error',
+        error: '图片不能超过 10MB'
+      })
+      continue
+    }
+    const item = {
+      id: `${Date.now()}-${Math.random()}`,
+      name: file.name || '截图.png',
+      preview: URL.createObjectURL(file),
+      text: '',
+      truncated: false,
+      status: 'loading',
+      error: ''
+    }
+    attachments.value.push(item)
+    // 必须拿 push 之后数组里的响应式代理再改字段；直接改原始对象不会触发视图更新。
+    const reactiveItem = attachments.value[attachments.value.length - 1]
+    try {
+      const result = await ocrChatImage(file)
+      reactiveItem.text = result?.text || ''
+      reactiveItem.truncated = result?.truncated === true
+      reactiveItem.status = reactiveItem.text ? 'ready' : 'error'
+      if (!reactiveItem.text) reactiveItem.error = '没有识别到文字'
+    } catch (error) {
+      reactiveItem.status = 'error'
+      reactiveItem.error = error?.message || '识别失败'
+    }
+  }
+}
+
+function removeAttachment(item) {
+  if (item.preview) URL.revokeObjectURL(item.preview)
+  attachments.value = attachments.value.filter(current => current.id !== item.id)
+}
+
+function clearAttachments() {
+  for (const item of attachments.value) {
+    if (item.preview) URL.revokeObjectURL(item.preview)
+  }
+  attachments.value = []
+}
+
 function closeMenus(event) {
   if (!event.target.closest('.chat-mode-menu')) {
     modeMenuOpen.value = false
@@ -133,24 +232,47 @@ onMounted(() => {
 onBeforeUnmount(() => {
   document.removeEventListener('click', closeMenus)
   document.removeEventListener('keydown', onWindowKeydown)
+  clearAttachments()
 })
 </script>
 
 <template>
-  <form class="chat-input" @submit.prevent="submit">
+  <form class="chat-input" :class="{ 'chat-input-dragging': dragActive }" @submit.prevent="submit"
+        @dragover.prevent="dragActive = true" @dragleave.prevent="dragActive = false" @drop.prevent="onDrop">
+    <input ref="fileInput" class="chat-file-input" type="file" accept="image/png,image/jpeg" multiple @change="onFileChange">
+    <div v-if="attachments.length" class="chat-attachments">
+      <div v-for="item in attachments" :key="item.id" class="chat-attachment" :class="`chat-attachment-${item.status}`">
+        <img v-if="item.preview" :src="item.preview" :alt="item.name">
+        <span v-else class="chat-attachment-placeholder" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M5 5h14v14H5zM8 15l3-3 2.5 2.5L16 12l3 3" /><circle cx="9" cy="9" r="1.4" /></svg>
+        </span>
+        <span class="chat-attachment-status">
+          {{ item.status === 'loading' ? '正在识别…'
+            : item.status === 'error' ? item.error
+            : `已识别 ${item.text.length} 字${item.truncated ? '（已截断）' : ''}` }}
+        </span>
+        <button type="button" class="chat-attachment-remove" aria-label="移除图片" @click="removeAttachment(item)">×</button>
+      </div>
+    </div>
     <textarea
       v-model="text"
       :disabled="disabled"
       maxlength="32000"
       rows="1"
-      placeholder="问点什么，或从知识库中检索答案..."
+      placeholder="问点什么，或从知识库中检索答案...（可粘贴截图）"
       @keydown="onKeydown"
+      @paste="onPaste"
       @compositionstart="isComposing = true"
       @compositionend="isComposing = false"
     ></textarea>
     <div class="send-row">
       <div class="chat-input-controls">
-           <div class="chat-mode-menu">
+         <button type="button" class="chat-action-button chat-attach-button" :disabled="disabled || attachments.length >= MAX_IMAGES"
+                 aria-label="上传截图" title="上传截图，或直接 Ctrl+V 粘贴" @click="triggerPick">
+           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v14H5zM8 15l3-3 2.5 2.5L16 12l3 3" /><circle cx="9" cy="9" r="1.4" /></svg>
+           <span>截图</span>
+         </button>
+         <div class="chat-mode-menu">
            <button ref="modeButton" type="button" class="chat-action-button" :disabled="disabled" :aria-expanded="modeMenuOpen" aria-haspopup="menu" aria-label="选择学习模式" @click.stop="modeMenuOpen = !modeMenuOpen">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="modeIcons[mode] || modeIcons.AUTO" /></svg>
             <span>{{ modeLabel }}</span>
@@ -181,11 +303,14 @@ onBeforeUnmount(() => {
              <button v-if="canManageModels" type="button" class="chat-model-manage" @click="manageModels"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 12h3M11 12h9M4 17h10M18 17h2" /><circle cx="16" cy="7" r="2" /><circle cx="9" cy="12" r="2" /><circle cx="16" cy="17" r="2" /></svg><span>管理模型</span></button>
            </div>
          </div>
-        <span>Enter 发送 · Shift + Enter 换行</span>
+        <span class="chat-input-hint" :class="{ 'chat-input-hint-warn': showLongInputHint }">
+          <template v-if="showLongInputHint">内容较长，发送后会自动压缩（保留开头与结尾） · </template>
+          {{ totalChars }} 字 · Enter 发送 · Shift + Enter 换行
+        </span>
       </div>
       <div>
         <button v-if="disabled && stoppable" type="button" class="secondary" aria-label="停止生成" title="停止生成" @click="emit('stop')"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5" /></svg></button>
-        <button v-else type="submit" class="send-button" :disabled="disabled" aria-label="发送问题" title="发送问题"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 13-7-3.5 7L18 17zM14.5 12H5" /></svg></button>
+        <button v-else type="submit" class="send-button" :disabled="disabled || recognizing" :aria-label="recognizing ? '正在识别截图' : '发送问题'" :title="recognizing ? '正在识别截图' : '发送问题'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 13-7-3.5 7L18 17zM14.5 12H5" /></svg></button>
       </div>
     </div>
   </form>

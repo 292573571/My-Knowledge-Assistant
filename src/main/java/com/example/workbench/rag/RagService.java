@@ -60,6 +60,8 @@ public class RagService {
     private final LocalChatClient chatClient;
     private final ConversationMemory conversationMemory;
     private final ConversationContextStore conversationContextStore;
+    /** 单元测试直接构造本服务时使用默认预算；Spring 环境下由 setter 注入配置化实例。 */
+    private PromptBudget promptBudget = PromptBudget.defaults();
     private final WebSearchService webSearchService;
     private final RagQualityGate qualityGate;
     private final boolean retrievalDebugEnabled;
@@ -118,6 +120,11 @@ public class RagService {
     public void setAiExecutor(@org.springframework.beans.factory.annotation.Qualifier("aiTaskExecutor") Executor aiExecutor) {
         this.aiExecutor = aiExecutor;
         this.retrievalPipeline.setExecutor(aiExecutor);
+    }
+
+    @Autowired(required = false)
+    public void setPromptBudget(PromptBudget promptBudget) {
+        if (promptBudget != null) this.promptBudget = promptBudget;
     }
 
     /**
@@ -835,9 +842,10 @@ public class RagService {
         if (user != null && conversationContextStore != null) {
             List<ChatMessage> history = conversationContextStore.recent(user, request.workspaceId(),
                     request.normalizedClientConversationId(), RECENT_CONVERSATION_ROUNDS);
-            return withoutCurrentQuestion(history, request.message());
+            // 历史里可能包含上一轮的超长消息，必须按预算裁剪后再注入，否则每轮都会撑爆上下文。
+            return promptBudget.compressHistory(withoutCurrentQuestion(history, request.message()));
         }
-        return conversationMemory.recent(conversationId, RECENT_CONVERSATION_ROUNDS);
+        return promptBudget.compressHistory(conversationMemory.recent(conversationId, RECENT_CONVERSATION_ROUNDS));
     }
 
     private List<ChatMessage> withoutCurrentQuestion(List<ChatMessage> history, String question) {

@@ -5469,3 +5469,18 @@ button[aria-busy="true"]::after { display: inline-block; width: 11px; height: 11
   .floating-agent-dialog .agent-chat { padding: 12px 14px 14px; }
   .floating-agent-dialog .agent-chat-thread { min-height: 120px; }
 }
+
+/* 聊天截图 OCR：附件预览、拖拽高亮与字数预警 */
+.chat-file-input { display: none; }
+.chat-input-dragging { border-color: #6680ef; box-shadow: 0 0 0 3px rgba(80, 107, 241, .14); }
+.chat-attachments { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 4px 4px; }
+.chat-attachment { position: relative; display: flex; max-width: 100%; align-items: center; gap: 8px; border: 1px solid #d8dfed; border-radius: 10px; padding: 5px 26px 5px 5px; background: #f7f9ff; }
+.chat-attachment img, .chat-attachment-placeholder { width: 46px; height: 34px; flex: 0 0 auto; border-radius: 6px; object-fit: cover; background: #eef1f8; }
+.chat-attachment-placeholder { display: grid; place-items: center; color: #7c8aa5; }
+.chat-attachment-placeholder svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.6; }
+.chat-attachment-status { max-width: 220px; color: #5b6b85; font-size: 11px; line-height: 1.35; }
+.chat-attachment-error .chat-attachment-status { color: #b0433a; }
+.chat-attachment-loading .chat-attachment-status { color: #8a7a3f; }
+.chat-attachment-remove { position: absolute; top: 2px; right: 3px; width: 20px; height: 20px; border: 0; border-radius: 50%; padding: 0; color: #7c8aa5; background: transparent; font-size: 15px; line-height: 1; cursor: pointer; }
+.chat-attachment-remove:hover { color: #b0433a; background: #fdeceb; }
+.chat-input-controls > .chat-input-hint-warn { color: #a06a1f; font-weight: 600; }

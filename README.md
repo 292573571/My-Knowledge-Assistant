@@ -193,6 +193,11 @@ export POSTGRES_URL='jdbc:postgresql://localhost:5432/knowledge_assistant?curren
 | `PDF_BATCH_PAGES` | `50` | PDF 每批页数 |
 | `OCR_MAX_PAGES` | `5000` | PDF 最大总页数 |
 | `OCR_MAX_OCR_PAGES` | `50` | 单批 OCR 页数上限 |
+| `AI_CONTEXT_WINDOW_TOKENS` | `32768` | 对话模型上下文窗口；换用长上下文模型时可调大 |
+| `AI_HISTORY_MAX_TOKENS` | `3000` | 注入模型的历史消息总预算 |
+| `AI_HISTORY_MESSAGE_MAX_TOKENS` | `1500` | 单条历史消息预算 |
+| `CHAT_OCR_MAX_BYTES` | `10485760` | 聊天截图单张大小上限（10MB） |
+| `CHAT_OCR_MAX_CHARS` | `8000` | 单张截图 OCR 文本上限 |
 | `MANAGEMENT_SERVER_PORT` | `8081` | Actuator 管理端口，绑定 `127.0.0.1` |
 | `MCP_ENABLED` | `false` | 是否启用 MCP Server；开启后仅接受 Bearer 凭证 |
 | `MEMORY_CONVERSATION_TTL` | `PT2H` | 进程内会话记忆 TTL |
@@ -284,6 +289,26 @@ npm --prefix frontend run build
 ## 统一教学助手接口
 
 前端主入口现在是统一的学习助手工作台。普通问题默认走 `CHAT`，包含“教我、讲解、解释、学习”等明确学习意图的问题自动升级为 `GUIDED`；也可以在界面中显式选择模式。
+
+### 长输入与截图问答
+
+模型上下文不是无限的，因此输入不再使用硬编码字符数截断，而是由 `PromptBudget` 统一计算：
+
+```text
+输入预算 = 上下文窗口 − 输出预留 − 安全余量 − 检索上下文 − 历史预算
+```
+
+- 输入超出预算时自动压缩：保留开头 60%、结尾 40%，中间插入「内容过长，已自动压缩，省略 N 字」标记，请求继续完成而不是直接失败。
+- 历史消息按 token 预算从最旧开始裁剪，单条历史也有限额，避免一条超长消息在后续每一轮被重复注入。
+- 模型厂商返回 `400 / 20015 / context_length_exceeded` 时归类为 `input_too_long`（HTTP 413、不可重试），提示用户拆分提问或先上传为文档，而不是笼统提示“模型服务不可用”。
+
+聊天输入框支持截图问答：可以直接 `Ctrl+V` 粘贴截图、拖拽图片或点击「截图」按钮，最多 3 张、单张 10MB。后端复用 `ImageDocumentParser` + Tesseract（`chi_sim + eng`）把图片转成文字，再随消息进入现有 RAG 链路：
+
+```text
+POST /api/learning-assistant/attachments/ocr   (multipart/form-data, 字段名 file)
+```
+
+识别结果最多 8000 字，超出会截断并提示。OCR 适合报错信息、代码、表单等文字截图；图表和复杂 UI 版式无法可靠还原，需要用户补充文字描述。
 
 核心接口如下：
 
