@@ -29,9 +29,9 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * AuthFilter 的 HTTP 契约。
  *
- * <p>这是全站唯一的安全边界，但此前项目里没有任何 MockMvc 用例，白名单改错、
- * 401 响应体结构变化、Cookie/Header 优先级变化都只能等线上发现。这里用
- * standalone MockMvc 直接压 filter 本身，不启动 Spring 容器。</p>
+ * <p>AuthFilter 是 API 的默认拒绝边界；MCP 端点由 McpAuthFilter 独立鉴权。
+ * 这里用 standalone MockMvc 直接压 filter 本身，覆盖白名单、默认拒绝、
+ * 401 响应体结构以及 Cookie/Header 优先级，不启动 Spring 容器。</p>
  */
 class AuthFilterHttpContractTest {
 
@@ -123,10 +123,8 @@ class AuthFilterHttpContractTest {
     }
 
     @Test
-    @DisplayName("非 /api/ 前缀的路径不经过 AuthFilter —— 记录已知边界")
-    void nonApiPathBypassesFilterEntirely() throws Exception {
-        // 这条不是「期望行为」，而是把现状钉住：AuthFilter.shouldNotFilter 只拦 /api/，
-        // 所以挂在根路径下的端点（如 /mcp/**）默认完全不设防。改动前请先确认是否有意为之。
+    @DisplayName("MCP 路径交给独立 filter，AuthFilter 不重复认证")
+    void mcpPathBypassesAuthFilter() throws Exception {
         mockMvc.perform(get("/mcp/probe"))
                 .andExpect(status().isOk())
                 .andExpect(content().string("mcp"));
@@ -135,11 +133,25 @@ class AuthFilterHttpContractTest {
     }
 
     @Test
-    @DisplayName("静态资源路径不经过 AuthFilter")
+    @DisplayName("未知非 API 路径默认拒绝，返回 401")
+    void unknownNonApiPathRequiresAuthentication() throws Exception {
+        when(authService.authenticate(any())).thenThrow(new InvalidCredentialsException("请先登录"));
+
+        mockMvc.perform(get("/internal/probe"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").value("请先登录"));
+
+        verify(authService).authenticate(any());
+    }
+
+    @Test
+    @DisplayName("静态资源与错误页路径不经过 AuthFilter")
     void staticResourceBypassesFilter() throws Exception {
-        mockMvc.perform(get("/index.html"))
-                .andExpect(status().isOk())
-                .andExpect(content().string("index"));
+        for (String path : new String[]{"/", "/index.html", "/favicon.ico", "/assets/app.js", "/brand/logo.png", "/error"}) {
+            mockMvc.perform(get(path))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string("static:" + path));
+        }
 
         verify(authService, never()).authenticate(any());
     }
@@ -185,9 +197,14 @@ class AuthFilterHttpContractTest {
             return "mcp";
         }
 
-        @GetMapping("/index.html")
-        String index() {
-            return "index";
+        @GetMapping({"/", "/index.html", "/favicon.ico", "/assets/app.js", "/brand/logo.png", "/error"})
+        String index(jakarta.servlet.http.HttpServletRequest request) {
+            return "static:" + request.getRequestURI();
+        }
+
+        @GetMapping("/internal/probe")
+        String internal() {
+            return "internal";
         }
     }
 }

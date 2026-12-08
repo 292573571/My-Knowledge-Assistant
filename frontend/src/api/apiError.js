@@ -1,3 +1,5 @@
+export const AUTH_UNAUTHORIZED_EVENT = 'auth:unauthorized'
+
 export class ApiError extends Error {
   constructor({ message, status = null, requestId = '', details = '', retryable = false, cause = null }) {
     super(message)
@@ -16,6 +18,12 @@ export async function apiErrorFromResponse(response, fallbackMessage) {
   const body = safeJsonParse(text)
   const message = body?.message || body?.error || fallbackMessage || messageForStatus(response.status)
   const details = body?.details || body?.path || text || ''
+
+  // 401 统一通知应用层清理登录态；403 仍走原有错误提示，不代表会话失效。
+  if (response.status === 401 && typeof window !== 'undefined') {
+    window.localStorage.removeItem('personal-ai-workbench-token')
+    window.dispatchEvent(new CustomEvent(AUTH_UNAUTHORIZED_EVENT))
+  }
 
   return new ApiError({
     message,

@@ -16,7 +16,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.time.Instant;
-import java.util.Optional;
 import java.util.Set;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -124,7 +123,7 @@ public class McpAuthFilter extends OncePerRequestFilter {
                 }
             }
         }
-        return Optional.ofNullable(authorization).orElse(null);
+        return null;
     }
 
     private void unauthorized(HttpServletResponse response, String message) throws IOException {

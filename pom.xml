@@ -75,6 +75,10 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+        </dependency>
         <!-- 流式 chunk 缓冲(断点续传)与模型熔断状态共享。Redis 不可达时自动降级为进程内实现。 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

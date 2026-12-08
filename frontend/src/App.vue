@@ -1,6 +1,7 @@
 <script setup>
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { changePassword, clearLegacyAccessToken, fetchAvatarUrl, fetchCurrentUser, logout } from './api/authApi'
+import { AUTH_UNAUTHORIZED_EVENT } from './api/apiError'
 import AuthPage from './components/AuthPage.vue'
 import LearningAssistantPage from './components/LearningAssistantPage.vue'
 import GlobalSearch from './components/GlobalSearch.vue'
@@ -165,6 +166,7 @@ function scrollPublicTop() {
 onMounted(async () => {
   setupScrollReveal()
   window.addEventListener('popstate', handlePopState)
+  window.addEventListener(AUTH_UNAUTHORIZED_EVENT, handleUnauthorized)
   document.addEventListener('keydown', handleAccountKeydown)
   document.addEventListener('click', handleDocumentClick)
   clearLegacyAccessToken()
@@ -205,22 +207,35 @@ function setupScrollReveal() {
   revealPendingElements()
 }
 
+function resetSessionState() {
+  if (avatarSrc.value) URL.revokeObjectURL(avatarSrc.value)
+  avatarSrc.value = ''
+  currentUser.value = null
+  workspaces.value = []
+  activeWorkspaceId.value = ''
+  setActiveWorkspaceId('')
+  activeSection.value = 'home'
+  syncUrlState({ replace: true })
+  accountMenuOpen.value = false
+  passwordFormOpen.value = false
+  workspaceManagerOpen.value = false
+  logoutConfirmOpen.value = false
+  modelConfigOpen.value = false
+}
+
+function handleUnauthorized() {
+  const wasAuthenticated = Boolean(currentUser.value)
+  clearLegacyAccessToken()
+  resetSessionState()
+  // 首次打开页面时 /api/auth/me 的 401 只代表未登录，不主动弹窗；会话过期才提示重登。
+  if (wasAuthenticated) authOpen.value = true
+}
+
 async function handleLogout() {
   loggingOut.value = true
   try {
     await logout()
-    if (avatarSrc.value) URL.revokeObjectURL(avatarSrc.value)
-    avatarSrc.value = ''
-    currentUser.value = null
-    workspaces.value = []
-    activeWorkspaceId.value = ''
-    setActiveWorkspaceId('')
-    activeSection.value = 'home'
-    syncUrlState({ replace: true })
-    accountMenuOpen.value = false
-    passwordFormOpen.value = false
-    workspaceManagerOpen.value = false
-    logoutConfirmOpen.value = false
+    resetSessionState()
   } finally {
     loggingOut.value = false
   }
@@ -347,6 +362,7 @@ onBeforeUnmount(() => {
   revealObserver?.disconnect()
   revealMutationObserver?.disconnect()
   window.removeEventListener('popstate', handlePopState)
+  window.removeEventListener(AUTH_UNAUTHORIZED_EVENT, handleUnauthorized)
   document.removeEventListener('keydown', handleAccountKeydown)
   document.removeEventListener('click', handleDocumentClick)
 })

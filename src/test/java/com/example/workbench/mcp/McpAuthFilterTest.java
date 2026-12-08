@@ -86,6 +86,19 @@ class McpAuthFilterTest {
     }
 
     @Test
+    void rejectsRawAuthorizationWithoutBearerPrefix() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/mcp");
+        request.addHeader("Authorization", "mcp_valid-key");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        FilterChain chain = mock(FilterChain.class);
+
+        filter(true).doFilter(request, response, chain);
+
+        assertThat(response.getStatus()).isEqualTo(401);
+        verifyNoInteractions(chain, apiKeyService, authService);
+    }
+
+    @Test
     void rejectsUnknownOrRevokedApiKey() throws Exception {
         when(apiKeyService.authenticate(eq("mcp_unknown"), any(Instant.class))).thenReturn(Optional.empty());
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/mcp");
