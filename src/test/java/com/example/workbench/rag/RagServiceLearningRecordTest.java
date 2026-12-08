@@ -126,7 +126,7 @@ class RagServiceLearningRecordTest {
     }
 
     @Test
-    void keepsRelevantPdfPageAtCalibratedChromaDistance() {
+    void keepsRelevantPdfPageAtCalibratedDistance() {
         VectorStore vectorStore = Mockito.mock(VectorStore.class);
         LocalChatClient chatClient = Mockito.mock(LocalChatClient.class);
         SourceDocument pdfPage = new SourceDocument(
@@ -184,7 +184,7 @@ class RagServiceLearningRecordTest {
     }
 
     @Test
-    void rejectsPdfPageAboveCalibratedChromaDistance() {
+    void rejectsPdfPageAboveCalibratedDistance() {
         VectorStore vectorStore = Mockito.mock(VectorStore.class);
         LocalChatClient chatClient = Mockito.mock(LocalChatClient.class);
         SourceDocument unrelatedPdfPage = new SourceDocument(

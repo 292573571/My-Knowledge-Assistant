@@ -300,7 +300,7 @@ public class DocumentTaskService {
                  failCurrentBatch(task, publicErrorMessage(exception));
                  if (nextStatus == DocumentTaskStatus.FAILED) deleteBatchArtifacts(taskId);
              }
-            // 后台线程没有 HTTP 异常处理器兜底，必须保留完整异常链才能区分 OCR、Embedding 和 Chroma 故障。
+            // 后台线程没有 HTTP 异常处理器兜底，必须保留完整异常链才能区分 OCR、Embedding 和向量库故障。
             log.warn("Document task failed taskId={} type={} fileName={} failedStage={} status={} attempt={}",
                     taskId, task.getType(), task.getFileName(), failedStage, task.getStatus(),
                     task.getAttemptCount(), exception);

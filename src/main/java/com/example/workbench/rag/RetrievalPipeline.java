@@ -254,8 +254,8 @@ final class RetrievalPipeline {
             query.append("\nRAG 核心流程 文档导入 切片 embedding 向量检索 上下文注入 模型生成");
         }
 
-        if (question.contains("RAG") && question.contains("Chroma")) {
-            query.append("\nRAG Vector Store Chroma Spring AI 集成 Document similaritySearch 向量检索");
+        if (question.contains("RAG") && question.contains("pgvector")) {
+            query.append("\nRAG Vector Store pgvector PostgreSQL 向量检索 Document similaritySearch 同库事务");
         }
 
         if (question.contains("ChatClient") && question.contains("流式")) {

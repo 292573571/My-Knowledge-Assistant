@@ -35,7 +35,7 @@ public interface ScopedVectorStore extends VectorStore {
     List<SourceDocument> documentsByIds(List<String> ids);
 
     /**
-     * 活动向量存储提供商标识（chroma / pgvector / memory）。
+     * 活动向量存储提供商标识（pgvector / memory）。
      */
     default String providerName() {
         return "memory";

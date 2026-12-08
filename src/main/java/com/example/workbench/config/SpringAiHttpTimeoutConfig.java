@@ -14,8 +14,7 @@ import org.springframework.context.annotation.Configuration;
  * <p>Spring AI 1.0 自动装配的 OpenAI 客户端默认没有读取超时：评测出题（{@code EvalDraftService}）、
  * LLM 评审（{@code LlmJudgeEvaluator}）等阻塞式 {@code .call()} 在上游挂起时会无限阻塞，
  * 导致评测运行永远卡在「运行中」、草稿生成被 nginx 180s 网关超时打断。
- * 用户聊天 / Agent 走 {@code ModelClientFactory}（自带 10s 连接 + 60s 读取超时），不受本配置影响；
- * Chroma 客户端在 {@code ChromaHttpClientConfig} 单独配置，也不受影响。</p>
+ * 用户聊天 / Agent 走 {@code ModelClientFactory}（自带 10s 连接 + 60s 读取超时），不受本配置影响。</p>
  */
 @Configuration
 public class SpringAiHttpTimeoutConfig {

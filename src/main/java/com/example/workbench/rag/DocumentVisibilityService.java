@@ -16,8 +16,8 @@ import org.springframework.web.server.ResponseStatusException;
 /**
  * 文档可见性变更。
  *
- * <p>可见性同时存在于 PostgreSQL（document_indexes / document_chunks）与 Chroma 元数据中，
- * 两处必须一起改：只改数据库，向量召回仍会按旧元数据放行；只改向量库，稀疏检索仍会命中。</p>
+ * <p>可见性、稀疏检索与向量同处于 document_chunks 表，一次更新即可同时生效
+ * （pgvector 与业务库同库同事务，不存在跨存储的一致性窗口）。</p>
  */
 @Service
 public class DocumentVisibilityService {

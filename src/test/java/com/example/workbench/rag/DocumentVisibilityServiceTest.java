@@ -27,7 +27,7 @@ class DocumentVisibilityServiceTest {
     private final AdminAuthorizationService adminAuthorizationService = mock(AdminAuthorizationService.class);
     private final DocumentIndexRepository indexRepository = mock(DocumentIndexRepository.class);
     private final DocumentChunkRepository chunkRepository = mock(DocumentChunkRepository.class);
-    private final ChromaVectorStoreAdapter vectorStore = mock(ChromaVectorStoreAdapter.class);
+    private final ScopedVectorStore vectorStore = mock(ScopedVectorStore.class);
     private final DocumentVisibilityService service = new DocumentVisibilityService(
             workspaceService, adminAuthorizationService, indexRepository, chunkRepository, vectorStore);
 

@@ -66,7 +66,7 @@ class DocumentTaskServiceTest {
                     return 1;
                 });
         when(ingestionService.indexWorkspaceUpload(any(), anyString(), anyString(), anyString(), any()))
-                .thenThrow(new IllegalStateException("Failed to write documents to Chroma"));
+                .thenThrow(new IllegalStateException("Failed to write documents to vector store"));
         DocumentTaskService service = service(repository, ingestionService);
 
         service.process("task-1");

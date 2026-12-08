@@ -14,8 +14,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 存量切片嵌入回填服务：为 document_chunks 中 embedding 为空的行补算向量。
  *
- * <p>无条件的独立 bean（不随 vector-store provider 条件装配）—— 两步发版时，
- * 第一步休眠期（仍走 Chroma）即可启动回填，第二步翻开关切换时向量已就绪，零空窗。</p>
+ * <p>无条件的独立 bean —— 迁移期可提前回填存量向量，切到 pgvector 时向量已就绪，零空窗。
+ * 幂等可重复执行：只处理 embedding 为空的行。</p>
  */
 @Component
 public class VectorEmbeddingBackfillService {

@@ -296,7 +296,7 @@ public class RagController {
         if (!configured) {
             return "内存回退";
         }
-        String label = "pgvector".equals(provider) ? "pgvector" : "Chroma";
+        String label = provider == null || provider.isBlank() ? "向量存储" : provider;
         return reachable ? label : label + "(不可达)";
     }
 

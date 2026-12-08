@@ -244,11 +244,11 @@ final class RetrievalRanker {
             }
         }
 
-        if (question.contains("RAG") && question.contains("Chroma")) {
+        if (question.contains("RAG") && question.contains("pgvector")) {
             if (headingPath.contains("RAG > Vector Store")) {
                 boost += 8;
             }
-            if (headingPath.contains("Chroma VectorStore > Spring AI 集成")) {
+            if (headingPath.contains("pgvector")) {
                 boost += 8;
             }
             if (content.contains("Document") || content.contains("similaritySearch")) {

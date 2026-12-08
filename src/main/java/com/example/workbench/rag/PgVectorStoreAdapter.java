@@ -9,7 +9,6 @@ import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,15 +17,14 @@ import org.springframework.ai.embedding.EmbeddingModel;
 /**
  * 基于 PostgreSQL pgvector 的持久向量存储实现。
  *
- * <p>与 {@link PostgresSparseRetriever} 共用 document_chunks 表：向量与切片正文同表，
- * 写入在同一事务内原子生效 —— 这是相对 Chroma（独立进程、无事务耦合）的核心收益。</p>
+ * <p>与 {@link PostgresSparseRetriever} 共用 document_chunks 表：向量、切片正文与元数据同表，
+ * 写入在同一事务内原子生效，无跨存储一致性问题。</p>
  *
  * <p>向量以 {@code '[..]'::vector} 字面量传参，不引入 pgvector Java 客户端依赖；
- * 距离语义沿用 {@code <=>}（余弦距离，越小越相关），与 Chroma 适配器一致。</p>
+ * 距离语义为 {@code <=>}（余弦距离，越小越相关）。</p>
  */
 @Component
 @Primary
-@ConditionalOnProperty(name = "workbench.rag.vector-store", havingValue = "pgvector")
 public class PgVectorStoreAdapter implements ScopedVectorStore {
 
     private static final Logger log = LoggerFactory.getLogger(PgVectorStoreAdapter.class);
@@ -127,7 +125,7 @@ public class PgVectorStoreAdapter implements ScopedVectorStore {
     }
 
     /**
-     * 可见性变更只更新元数据列，不重嵌入（向量不变）—— 比 Chroma 的先删后加更轻。
+     * 可见性变更只更新元数据列，不重嵌入（向量不变），开销更低。
      */
     @Override
     @Transactional

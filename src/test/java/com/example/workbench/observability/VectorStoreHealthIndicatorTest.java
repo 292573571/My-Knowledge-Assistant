@@ -36,13 +36,13 @@ class VectorStoreHealthIndicatorTest {
     @Test
     void reportsDownWhenPersistentStoreIsUnreachable() {
         ScopedVectorStore vectorStore = mock(ScopedVectorStore.class);
-        when(vectorStore.providerName()).thenReturn("chroma");
+        when(vectorStore.providerName()).thenReturn("pgvector");
         when(vectorStore.persistentStoreConfigured()).thenReturn(true);
         when(vectorStore.persistentStoreReachable()).thenReturn(false);
         VectorStoreHealthIndicator indicator = new VectorStoreHealthIndicator(vectorStore);
 
         assertThat(indicator.health().getStatus()).isEqualTo(Status.DOWN);
-        assertThat(indicator.health().getDetails()).containsEntry("provider", "chroma");
+        assertThat(indicator.health().getDetails()).containsEntry("provider", "pgvector");
     }
 
     @Test

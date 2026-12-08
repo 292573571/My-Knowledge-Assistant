@@ -23,9 +23,9 @@ const READY_STATUS = {
   provider: 'siliconflow',
   model: 'deepseek-ai/DeepSeek-V4-Flash',
   chatClientAvailable: true,
-  vectorStore: 'Chroma',
-  chromaConfigured: true,
-  chromaReachable: true,
+  vectorStore: 'pgvector',
+  storeConfigured: true,
+  storeReachable: true,
   documentCount: 5,
   chunkCount: 536
 }
@@ -87,8 +87,8 @@ describe('HomePage 工作台', () => {
     expect(modelCard.text()).toContain('近 90 天使用')
   })
 
-  it('Chroma 配置了但不可达时标红，不再笼统显示「Chroma」', async () => {
-    mocks.status.mockResolvedValue({ ...READY_STATUS, chromaReachable: false })
+  it('向量库配置了但不可达时标红，并显示当前 provider', async () => {
+    mocks.status.mockResolvedValue({ ...READY_STATUS, storeReachable: false })
     const wrapper = mountHome()
     await flushPromises()
 

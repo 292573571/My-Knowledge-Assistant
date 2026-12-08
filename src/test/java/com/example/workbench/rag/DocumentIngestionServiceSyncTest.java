@@ -362,7 +362,7 @@ class DocumentIngestionServiceSyncTest {
     @Test
     void removesPreviouslyWrittenPdfBatchesWhenLaterVectorWriteFails() throws Exception {
         ScopedVectorStore failingVectorStore = Mockito.mock(ScopedVectorStore.class);
-        Mockito.doNothing().doThrow(new IllegalStateException("Failed to write documents to Chroma"))
+        Mockito.doNothing().doThrow(new IllegalStateException("Failed to write documents to vector store"))
                 .when(failingVectorStore).addAll(Mockito.anyList());
         DocumentTaskBatchArtifactStore artifactStore = Mockito.mock(DocumentTaskBatchArtifactStore.class);
         Mockito.when(artifactStore.load("failed-task")).thenReturn(new java.util.LinkedHashMap<>());
@@ -380,7 +380,7 @@ class DocumentIngestionServiceSyncTest {
         assertThatThrownBy(() -> failingService.indexWorkspaceUpload(
                 editor, upload.sourcePath(), upload.fileName(), "failed-task", (stage, progress) -> { }))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("Chroma");
+                .hasMessageContaining("vector store");
 
         Mockito.verify(failingVectorStore).deleteByIds(Mockito.argThat(ids -> ids.size() >= 2));
         assertThat(indexStore.list()).isEmpty();

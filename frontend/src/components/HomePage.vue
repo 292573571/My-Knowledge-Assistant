@@ -63,13 +63,14 @@ const modelProvider = computed(() => {
   if (status.value?.provider) return status.value.provider
   return modelName.value === '—' ? '未配置' : '近 90 天使用'
 })
-// 检索链路状态：区分「在线」「已配置但不可达」「未配置回退」，不要只说 "Chroma"
+// 检索链路状态：区分「在线」「已配置但不可达」「未配置回退」，展示当前 provider
 const retrievalState = computed(() => {
   const current = status.value
   if (!current) return { tone: 'muted', label: '检测中', detail: '正在读取系统状态' }
-  if (current.chromaReachable) return { tone: 'ok', label: '本地检索正常', detail: 'Chroma 在线' }
-  if (current.chromaConfigured) return { tone: 'bad', label: '本地检索不可达', detail: '已降级到内存回退' }
-  return { tone: 'warn', label: '内存回退模式', detail: '未配置 Chroma' }
+  const store = current.vectorStore || '向量存储'
+  if (current.storeReachable) return { tone: 'ok', label: '本地检索正常', detail: `${store} 在线` }
+  if (current.storeConfigured) return { tone: 'bad', label: '本地检索不可达', detail: '已降级到内存回退' }
+  return { tone: 'warn', label: '内存回退模式', detail: '未配置持久向量库' }
 })
 const workspaceLabel = computed(() => props.workspace?.name || '当前空间')
 
