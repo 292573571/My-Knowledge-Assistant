@@ -76,7 +76,7 @@ describe('ChatInput 统一「+」菜单', () => {
     global.URL.revokeObjectURL = vi.fn()
   })
 
-  it('点「+」打开主菜单，含截图提问 / 模式 / 模型 / 联网搜索四项', async () => {
+  it('点「+」打开主菜单，只有截图提问 / 模式 / 模型三项（联网已改为自动，不再有开关）', async () => {
     const wrapper = mountInput()
     expect(wrapper.find('.chat-plus-popover').exists()).toBe(false)
 
@@ -84,34 +84,8 @@ describe('ChatInput 统一「+」菜单', () => {
 
     expect(wrapper.find('.chat-plus-popover').exists()).toBe(true)
     const labels = wrapper.findAll('.chat-plus-item-label').map(node => node.text())
-    expect(labels).toContain('截图提问')
-    expect(labels).toContain('模式')
-    expect(labels).toContain('模型')
-    expect(labels).toContain('联网搜索')
-  })
-
-  it('联网搜索项默认关闭，点击后回传开启状态', async () => {
-    const wrapper = mountInput()
-    await wrapper.find('.chat-plus-trigger').trigger('click')
-    const item = wrapper.findAll('.chat-plus-item').find(node => node.text().includes('联网搜索'))
-
-    expect(item.text()).toContain('已关闭')
-    await item.trigger('click')
-
-    expect(wrapper.emitted('update:webSearch')[0][0]).toBe(true)
-  })
-
-  it('联网搜索开启时在输入区给出状态提示', () => {
-    const wrapper = mount(ChatInput, {
-      props: {
-        mode: 'AUTO',
-        modeLabels: { AUTO: '自动' },
-        currentModel: { name: '当前模型', model: 'deepseek' },
-        webSearch: true
-      }
-    })
-
-    expect(wrapper.text()).toContain('联网搜索已开启')
+    expect(labels).toEqual(['截图提问', '模式', '模型'])
+    expect(labels).not.toContain('联网搜索')
   })
 
   it('截图提问项触发文件选择并关闭菜单', async () => {

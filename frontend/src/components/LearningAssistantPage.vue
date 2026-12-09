@@ -28,8 +28,6 @@ const pendingCheck = ref(null)
 const pendingPractice = ref(null)
 const userLevel = ref('BEGINNER')
 const mode = ref('AUTO')
-// 「联网搜索」开关：开启后跳过本地知识库，直接用最新网络信息回答。
-const webSearch = ref(false)
 const checkAnswer = ref('')
 const practiceAnswer = ref('')
 const loading = ref(false)
@@ -273,7 +271,6 @@ async function send(content) {
        mode: mode.value,
        userLevel: userLevel.value,
        modelId: selectedModelId.value,
-       webSearch: webSearch.value,
        clientRequestId: createUuid()
     }, assistant)
     if (requestId !== activeRequestId) return
@@ -602,7 +599,7 @@ function closeSourceOnPointerMove(event) {
         <div v-if="showPageError && messages.length" class="learning-assistant-error" role="alert"><span>{{ error }}</span></div>
          <footer class="learning-input-bar">
            <button type="button" class="session-mobile-trigger" aria-label="打开会话列表" @click="mobileSessionsOpen = true"><span></span><span></span><span></span></button>
-           <ChatInput :disabled="loading" :stoppable="streamingRequest" :mode="mode" :mode-labels="modeLabels" :model-id="selectedModelId" :model-options="modelOptions" :current-model="currentModel" :can-manage-models="Boolean(currentUser)" :web-search="webSearch" @send="send" @stop="stop" @update:mode="modeChanged" @update:model-id="modelChanged" @update:web-search="webSearch = $event" @manage-models="emit('manage-models')" />
+           <ChatInput :disabled="loading" :stoppable="streamingRequest" :mode="mode" :mode-labels="modeLabels" :model-id="selectedModelId" :model-options="modelOptions" :current-model="currentModel" :can-manage-models="Boolean(currentUser)" @send="send" @stop="stop" @update:mode="modeChanged" @update:model-id="modelChanged" @manage-models="emit('manage-models')" />
          </footer>
       </section>
         <aside v-if="isLearningMode" class="learning-stage-sidebar">
