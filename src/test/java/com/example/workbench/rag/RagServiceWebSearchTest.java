@@ -25,7 +25,7 @@ class RagServiceWebSearchTest {
         LocalChatClient chatClient = Mockito.mock(LocalChatClient.class);
         WebSearchService webSearchService = Mockito.mock(WebSearchService.class);
         when(vectorStore.similaritySearch(Mockito.anyString(), Mockito.anyInt())).thenReturn(List.of());
-        when(webSearchService.search(Mockito.anyString())).thenReturn(List.of(
+        when(webSearchService.search(Mockito.anyString(), Mockito.any())).thenReturn(List.of(
                 new WebSearchResult("示例标题", "https://example.com/page", "摘要内容")
         ));
         when(chatClient.callWithWebResults(
@@ -35,7 +35,7 @@ class RagServiceWebSearchTest {
 
         RagChatResponse response = service.chat(new RagChatRequest("conversation-1", "2026年9月9日新闻"));
 
-        verify(webSearchService).search("2026年9月9日新闻");
+        verify(webSearchService).search(Mockito.eq("2026年9月9日新闻"), Mockito.any());
         verify(chatClient, never()).generate(Mockito.anyString());
         verify(chatClient, never()).call(Mockito.anyString(), Mockito.anyList(), Mockito.anyList(), Mockito.anyMap());
         assertThat(response.answer()).contains("基于联网搜索的回答");
@@ -54,7 +54,7 @@ class RagServiceWebSearchTest {
 
         RagChatResponse response = service.chat(new RagChatRequest("conversation-1", "2026年9月9日新闻"));
 
-        verify(webSearchService, never()).search(Mockito.anyString());
+        verify(webSearchService, never()).search(Mockito.anyString(), Mockito.any());
         verify(chatClient, atLeastOnce()).generate(Mockito.anyString());
         assertThat(response.answer()).contains("纯模型直答").contains("通用大模型知识");
         assertThat(response.sources()).isEmpty();
@@ -74,7 +74,7 @@ class RagServiceWebSearchTest {
                 new RagChatRequest("eval-case-1", "手册目录中数据源管理在哪一页"),
                 new RagChatOptions(false, false, false));
 
-        verify(webSearchService, never()).search(Mockito.anyString());
+        verify(webSearchService, never()).search(Mockito.anyString(), Mockito.any());
         assertThat(response.sources()).isEmpty();
     }
 
@@ -107,6 +107,75 @@ class RagServiceWebSearchTest {
         verify(qualityGate, never()).approvesAnswer(Mockito.anyString(), Mockito.anyString(), Mockito.anyList());
         assertThat(response.sources()).isNotEmpty();
         assertThat(response.answer()).contains("转换");
+    }
+
+    /**
+     * 线上实证回归：问「我需要你根据最新的相关信息帮我分析这支股票」时，旧词表只认
+     * 「时间词 + 新闻/热点」，于是走了本地 RAG，拿无关 PDF 作答并宣称「我无法获取实时行情」。
+     * 现在这类「最新 + 股票/行情」必须直接联网。
+     */
+    @Test
+    void realtimeWordingWithStockTopicRoutesToWebSearch() {
+        VectorStore vectorStore = Mockito.mock(VectorStore.class);
+        LocalChatClient chatClient = Mockito.mock(LocalChatClient.class);
+        WebSearchService webSearchService = Mockito.mock(WebSearchService.class);
+        when(webSearchService.search(Mockito.anyString(), Mockito.any())).thenReturn(List.of(
+                new WebSearchResult("春兴精工最新公告", "https://example.com/stock", "最新公告与行情摘要")
+        ));
+        when(chatClient.callWithWebResults(
+                Mockito.anyString(), Mockito.anyList(), Mockito.anyList(), Mockito.anyMap()))
+                .thenReturn("根据最新公告与行情给出的分析");
+        RagService service = serviceWithWebSearch(vectorStore, chatClient, webSearchService, true);
+        String question = "我需要你根据最新的相关信息帮我分析这支股票";
+
+        RagChatResponse response = service.chat(new RagChatRequest("conversation-1", question));
+
+        verify(webSearchService).search(Mockito.eq(question), Mockito.any());
+        assertThat(response.answer()).contains("最新公告");
+        assertThat(response.route()).isEqualTo(RagAnswerRoute.WEB_FALLBACK);
+    }
+
+    /** 明确指向本地文档的问题，即使带「最新/公告」也要读知识库，不能被时效词带走。 */
+    @Test
+    void localDocumentQuestionStaysOnLocalRetrieval() {
+        VectorStore vectorStore = Mockito.mock(VectorStore.class);
+        LocalChatClient chatClient = Mockito.mock(LocalChatClient.class);
+        WebSearchService webSearchService = Mockito.mock(WebSearchService.class);
+        when(vectorStore.similaritySearch(Mockito.anyString(), Mockito.anyInt())).thenReturn(List.of(
+                new SourceDocument("doc-1", "最新公告：本季度营收同比增长百分之二十。",
+                        "财报", "财报.pdf", "docs/report.pdf", 3)));
+        when(chatClient.call(Mockito.anyString(), Mockito.anyList(), Mockito.anyList(), Mockito.anyMap()))
+                .thenReturn("这份文档里的最新公告是本季度营收同比增长百分之二十。");
+        RagService service = serviceWithWebSearch(vectorStore, chatClient, webSearchService, true);
+
+        RagChatResponse response = service.chat(new RagChatRequest("conversation-1", "这份文档里最新的公告是什么"));
+
+        verify(webSearchService, never()).search(Mockito.anyString(), Mockito.any());
+        assertThat(response.route()).isEqualTo(RagAnswerRoute.LOCAL_KNOWLEDGE);
+    }
+
+    /** 用户显式打开「联网搜索」时，即使问题看起来是本地知识问题也必须联网。 */
+    @Test
+    void explicitWebSearchFlagForcesWebSearch() {
+        VectorStore vectorStore = Mockito.mock(VectorStore.class);
+        LocalChatClient chatClient = Mockito.mock(LocalChatClient.class);
+        WebSearchService webSearchService = Mockito.mock(WebSearchService.class);
+        when(vectorStore.similaritySearch(Mockito.anyString(), Mockito.anyInt())).thenReturn(List.of(
+                new SourceDocument("doc-1", "转换负责数据流，作业负责步骤流。",
+                        "kettle手册", "kettle.docx", "docs/kettle.docx", 4)));
+        when(webSearchService.search(Mockito.anyString(), Mockito.any())).thenReturn(List.of(
+                new WebSearchResult("Kettle 最新版本", "https://example.com/kettle", "最新版本说明")
+        ));
+        when(chatClient.callWithWebResults(
+                Mockito.anyString(), Mockito.anyList(), Mockito.anyList(), Mockito.anyMap()))
+                .thenReturn("联网查到的 Kettle 最新版本说明");
+        RagService service = serviceWithWebSearch(vectorStore, chatClient, webSearchService, true);
+
+        RagChatResponse response = service.chat(
+                new RagChatRequest("conversation-1", null, null, "Kettle 转换和作业的区别", true));
+
+        verify(webSearchService).search(Mockito.eq("Kettle 转换和作业的区别"), Mockito.any());
+        assertThat(response.route()).isEqualTo(RagAnswerRoute.WEB_FALLBACK);
     }
 
     private RagService serviceWithWebSearch(

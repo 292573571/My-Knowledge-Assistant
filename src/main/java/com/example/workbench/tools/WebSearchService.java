@@ -29,17 +29,33 @@ public class WebSearchService {
     }
 
     public List<WebSearchResult> search(String query) {
+        return search(query, SearchFreshness.WEEK);
+    }
+
+    /**
+     * 按指定时间范围检索。时间窗过窄（如「近一天」）导致空结果时会自动放宽到近一月，
+     * 避免「越要求最新、越搜不到」。
+     */
+    public List<WebSearchResult> search(String query, SearchFreshness freshness) {
         String effectiveQuery = query == null ? "" : query.strip();
         if (effectiveQuery.isBlank()) {
             return List.of();
         }
+        SearchFreshness requested = freshness == null ? SearchFreshness.WEEK : freshness;
         String lastProvider = null;
         for (WebSearchClient client : orderedClients) {
             if (!client.isConfigured()) {
                 log.debug("Web search provider {} skipped: not configured", client.name());
                 continue;
             }
-            List<WebSearchResult> results = client.search(effectiveQuery);
+            List<WebSearchResult> results = client.search(effectiveQuery, requested);
+            if (results.isEmpty() && requested != SearchFreshness.MONTH) {
+                results = client.search(effectiveQuery, SearchFreshness.MONTH);
+                if (!results.isEmpty()) {
+                    log.info("Web search relaxed freshness {}->oneMonth provider={}",
+                            requested.code(), client.name());
+                }
+            }
             if (!results.isEmpty()) {
                 if (lastProvider != null) {
                     log.info("Web search fallback to {} after {} returned empty", client.name(), lastProvider);

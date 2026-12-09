@@ -58,7 +58,7 @@ public class TavilyWebSearchClient implements WebSearchClient {
     }
 
     @Override
-    public List<WebSearchResult> search(String query) {
+    public List<WebSearchResult> search(String query, SearchFreshness freshness) {
         if (!isConfigured()) {
             log.debug("Tavily web search skipped: api key not configured");
             return List.of();
@@ -67,11 +67,17 @@ public class TavilyWebSearchClient implements WebSearchClient {
         if (effectiveQuery.isBlank()) {
             return List.of();
         }
+        SearchFreshness requested = freshness == null ? SearchFreshness.WEEK : freshness;
         try {
             Map<String, Object> payload = new LinkedHashMap<>();
             payload.put("query", effectiveQuery);
             payload.put("max_results", count);
             payload.put("include_answer", false);
+            // 不按时间过滤时会拿到几个月前的旧文，导致回答「滞后」；这里显式限定时间窗。
+            String timeRange = timeRange(requested);
+            if (timeRange != null) {
+                payload.put("time_range", timeRange);
+            }
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(baseUrl.replaceAll("/+$", "") + "/search"))
                     .header("Authorization", "Bearer " + apiKey)
@@ -81,14 +87,29 @@ public class TavilyWebSearchClient implements WebSearchClient {
                     .build();
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() != 200) {
-                log.warn("Tavily web search failed status={} body={}", response.statusCode(), truncate(response.body()));
+                log.warn("Tavily web search failed status={} timeRange={} body={}",
+                        response.statusCode(), timeRange, truncate(response.body()));
                 return List.of();
             }
-            return parse(response.body());
+            List<WebSearchResult> results = parse(response.body());
+            log.info("Tavily web search completed timeRange={} queryChars={} results={}",
+                    timeRange, effectiveQuery.length(), results.size());
+            return results;
         } catch (Exception exception) {
             log.warn("Tavily web search error errorType={} message={}", exception.getClass().getSimpleName(), exception.getMessage());
             return List.of();
         }
+    }
+
+    /** Tavily 的 {@code time_range} 取值：day/week/month/year；不限制时返回 null。 */
+    private static String timeRange(SearchFreshness freshness) {
+        return switch (freshness) {
+            case DAY -> "day";
+            case WEEK -> "week";
+            case MONTH -> "month";
+            case YEAR -> "year";
+            case NONE -> null;
+        };
     }
 
     List<WebSearchResult> parse(String json) {

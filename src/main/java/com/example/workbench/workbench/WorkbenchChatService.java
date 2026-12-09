@@ -78,13 +78,17 @@ public class WorkbenchChatService {
                     request.message() == null ? 0 : request.message().length()
             );
 
-            log.info("Workbench chat route selected route=RAG_LOCAL_KNOWLEDGE mode={} conversationId={}", mode, conversationId);
+            log.info("Workbench chat route selected mode={} webSearch={} conversationId={}",
+                    mode, request.webSearchRequested(), conversationId);
             // 工作台统一走 RAG：优先本地知识库，证据不足时由 RAG 服务决定是否模型补充。
             workspaceService.access(user, workspace.workspaceId());
             RagChatResponse ragResponse = ragService.chat(user,
-                    new RagChatRequest(conversationId, workspace.workspaceId(), clientConversationId, request.message()));
+                    new RagChatRequest(conversationId, workspace.workspaceId(), clientConversationId,
+                            request.message(), request.webSearch()));
             log.info(
-                    "Workbench chat completed route=RAG_LOCAL_KNOWLEDGE conversationId={} sources={} durationMs={}",
+                    "Workbench chat completed route={} webSearch={} conversationId={} sources={} durationMs={}",
+                    ragResponse.route(),
+                    request.webSearchRequested(),
                     conversationId,
                     ragResponse.sources().size(),
                     System.currentTimeMillis() - startedAt
@@ -144,16 +148,18 @@ public class WorkbenchChatService {
             );
 
             log.info(
-                    "Workbench stream chat received userId={} mode={} conversationId={} messageLength={}",
+                    "Workbench stream chat received userId={} mode={} webSearch={} conversationId={} messageLength={}",
                     user.getId(),
                     mode,
+                    request.webSearchRequested(),
                     conversationId,
                     request.message() == null ? 0 : request.message().length()
             );
 
             workspaceService.access(user, workspace.workspaceId());
             RagStreamResponse ragResponse = ragService.stream(user,
-                    new RagChatRequest(conversationId, workspace.workspaceId(), clientConversationId, request.message()));
+                    new RagChatRequest(conversationId, workspace.workspaceId(), clientConversationId,
+                            request.message(), request.webSearch()));
 
             StringBuilder content = new StringBuilder();
             AtomicBoolean firstTokenSent = new AtomicBoolean(false);
@@ -194,7 +200,9 @@ public class WorkbenchChatService {
                         response.toolCalls(), response.route(), recorded);
             }
             log.info(
-                    "Workbench stream chat completed route=RAG_LOCAL_KNOWLEDGE conversationId={} sources={} durationMs={}",
+                    "Workbench stream chat completed route={} webSearch={} conversationId={} sources={} durationMs={}",
+                    ragResponse.route(),
+                    request.webSearchRequested(),
                     conversationId,
                     finalSources.size(),
                     System.currentTimeMillis() - startedAt

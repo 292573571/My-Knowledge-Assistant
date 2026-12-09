@@ -22,7 +22,7 @@ class RagServiceStreamWebSearchTest {
         LocalChatClient chatClient = Mockito.mock(LocalChatClient.class);
         WebSearchService webSearchService = Mockito.mock(WebSearchService.class);
         when(vectorStore.similaritySearch(Mockito.anyString(), Mockito.anyInt())).thenReturn(List.of());
-        when(webSearchService.search(Mockito.anyString())).thenReturn(List.of(
+        when(webSearchService.search(Mockito.anyString(), Mockito.any())).thenReturn(List.of(
                 new WebSearchResult("示例标题", "https://example.com/page", "摘要内容")
         ));
         when(chatClient.stream(Mockito.anyString(), Mockito.anyMap()))
@@ -31,7 +31,7 @@ class RagServiceStreamWebSearchTest {
 
         RagStreamResponse response = service.stream(new RagChatRequest("conversation-1", "今天的热点新闻"));
 
-        verify(webSearchService).search("今天的热点新闻");
+        verify(webSearchService).search(Mockito.eq("今天的热点新闻"), Mockito.any());
         verify(chatClient, never()).generate(Mockito.anyString());
         assertThat(String.join("", response.tokens().collectList().block())).contains("来自 Web");
         assertThat(response.sources()).isEmpty();
@@ -50,7 +50,7 @@ class RagServiceStreamWebSearchTest {
         ).withScore(0.3);
         when(vectorStore.similaritySearch(Mockito.anyString(), Mockito.anyInt()))
                 .thenReturn(List.of(lexicalButIrrelevant));
-        when(webSearchService.search("今天的热点新闻")).thenReturn(List.of(
+        when(webSearchService.search(Mockito.eq("今天的热点新闻"), Mockito.any())).thenReturn(List.of(
                 new WebSearchResult("今日热点示例", "https://example.com/news", "今日热点摘要内容")
         ));
         when(chatClient.stream(Mockito.anyString(), Mockito.anyMap()))
@@ -59,7 +59,7 @@ class RagServiceStreamWebSearchTest {
 
         RagStreamResponse response = service.stream(new RagChatRequest("conversation-1", "今天的热点新闻"));
 
-        verify(webSearchService).search("今天的热点新闻");
+        verify(webSearchService).search(Mockito.eq("今天的热点新闻"), Mockito.any());
         verify(vectorStore, never()).similaritySearch(Mockito.anyString(), Mockito.anyInt());
         assertThat(String.join("", response.tokens().collectList().block()))
                 .contains("来自 Web").doesNotContain("无法直接提供");
@@ -78,7 +78,7 @@ class RagServiceStreamWebSearchTest {
         ).withScore(0.3);
         when(vectorStore.similaritySearch(Mockito.anyString(), Mockito.anyInt()))
                 .thenReturn(List.of(lexicalButIrrelevant));
-        when(webSearchService.search(Mockito.anyString())).thenReturn(List.of(
+        when(webSearchService.search(Mockito.anyString(), Mockito.any())).thenReturn(List.of(
                 new WebSearchResult("今日热点示例", "https://example.com/news", "今日热点摘要内容")
         ));
         when(chatClient.stream(Mockito.anyString(), Mockito.anyMap()))
@@ -89,7 +89,7 @@ class RagServiceStreamWebSearchTest {
         RagStreamResponse response = service.stream(new RagChatRequest("conversation-1", "讲讲 Java 集合"));
 
         String fullText = String.join("", response.tokens().collectList().block());
-        verify(webSearchService, atLeastOnce()).search("讲讲 Java 集合");
+        verify(webSearchService, atLeastOnce()).search(Mockito.eq("讲讲 Java 集合"), Mockito.any());
         assertThat(fullText).doesNotContain("抱歉").doesNotContain("我无法").contains("来自 Web");
         assertThat(response.sources()).isEmpty();
         assertThat(response.route()).isEqualTo(RagAnswerRoute.WEB_FALLBACK);
@@ -112,7 +112,7 @@ class RagServiceStreamWebSearchTest {
         RagStreamResponse response = service.stream(new RagChatRequest("conversation-1", "今天讲讲 Java 集合"));
 
         String fullText = String.join("", response.tokens().collectList().block());
-        verify(webSearchService, never()).search(Mockito.anyString());
+        verify(webSearchService, never()).search(Mockito.anyString(), Mockito.any());
         assertThat(fullText).contains("Java 集合框架");
         assertThat(response.sources()).isNotEmpty().allSatisfy(source -> {
             assertThat(source.headingPath()).contains("Java 面试题");

@@ -40,10 +40,24 @@ public class RagService {
     private static final Pattern MODEL_KNOWLEDGE_DISCLAIMER_LINE = Pattern.compile("(?m)^.*(?:基于通用大模型知识|当前知识库内容).*$\\R?");
     private static final Pattern FALLBACK_PROMPT_LEAK_LINE = Pattern.compile(
             "(?m)^\\s*(?:来源标记[:：].*|对于不确定、时效性强或需要核实的事实.*)\\R?");
-    /** 明确要求当下信息的问题不走本地知识库：本地 PDF 常因“今天/新闻”等词误命中。 */
+    /**
+     * 明确要求当下信息的问题不走本地知识库：本地 PDF 常因“今天/新闻”等词误命中。
+     *
+     * <p>时间词与强时效主题词（新闻、公告、股价、行情、财报、政策…）双向匹配，
+     * 覆盖「用最新信息分析这只股票」这类不在旧词表里的问法。</p>
+     */
+    private static final String REALTIME_TIME_TERM =
+            "(?:今天|今日|实时|最新|当前|现在|目前|刚刚|最近|近期)";
+    private static final String REALTIME_TOPIC_TERM =
+            "(?:新闻|热点|要闻|资讯|动态|消息|公告|股价|行情|大盘|指数|基金|财报|业绩"
+                    + "|政策|价格|汇率|金价|油价|走势|涨跌|市值|估值)";
     private static final Pattern REALTIME_WEB_QUERY = Pattern.compile(
-            "(?:今天|今日|实时|最新|当前|现在|刚刚).{0,12}(?:新闻|热点|要闻|资讯|动态|消息)"
-                    + "|(?:新闻|热点|要闻).{0,12}(?:今天|今日|实时|最新|当前|现在)");
+            REALTIME_TIME_TERM + ".{0,16}" + REALTIME_TOPIC_TERM
+                    + "|" + REALTIME_TOPIC_TERM + ".{0,16}" + REALTIME_TIME_TERM);
+
+    /** 问题明确指向本地文档时，即使含时效词也不强制联网——本地资料才是它的依据。 */
+    private static final Pattern LOCAL_DOC_CUE = Pattern.compile(
+            "(?:文档|资料|知识库|文件|附件|PDF|pdf|这份|那份|该文档|上面的|前面的|刚才的|课件|笔记)");
 
     private static final int RECENT_CONVERSATION_ROUNDS = 4;
     // 在线流式链路的 LLM 相关度筛选阈值：候选片段不超过该数量时跳过，超过时才启用语义把关。
@@ -389,6 +403,8 @@ public class RagService {
         String question = request.message();
         // 评测链路会关掉联网兜底，避免"本地没查到就联网"污染检索质量指标。
         boolean webSearchAllowed = webSearchEnabled && options.webSearchAllowed();
+        // 用户显式打开「联网搜索」时，跳过一切本地判定直接联网。
+        boolean forceWebSearch = webSearchAllowed && request.webSearchRequested();
         // 历史仅用于补足当前问题语境；最终事实依据仍应来自本次检索到的文档。
         List<ChatMessage> history = recentHistory(user, request, conversationId);
         // 相同问题重复提交时，上一轮答案不能参与上下文判断，否则同问会被改写成不同意图。
@@ -426,10 +442,20 @@ public class RagService {
                     retrievalDebug(includeDebug, question, List.of(), List.of()), RagAnswerRoute.NO_KNOWLEDGE);
         }
 
-        if (webSearchAllowed && isRealtimeWebQuery(question)) {
-            // 时效性问题（今天的热点新闻等）必须走联网搜索；本地 PDF 里的“今天/新闻”会误命中词法门槛。
-            log.info("RAG route selected route=WEB_FALLBACK reason=realtime_question conversationId={}", conversationId);
-            RagChatResponse response = answerWithWebSearch(conversationId, question, List.of(), List.of(), List.of());
+        if (webSearchAllowed && (forceWebSearch || isRealtimeWebQuery(question))) {
+            // 用户强制联网，或问题本身要求当下信息（今天的热点新闻、最新股价等），都直接走联网搜索；
+            // 否则本地 PDF 里的“今天/新闻”会误命中词法门槛，把时效问题锁死在旧资料上。
+            // 「这支股票」这类追问必须先把主体补全，否则搜索词没有实体，搜回来的仍是泛泛内容。
+            ConversationContext webContext = resolveConversationContext(conversationId, question, history);
+            String searchQuestion = webContext.standaloneQuestion() == null
+                    ? question : webContext.standaloneQuestion();
+            log.info("RAG route selected route=WEB_FALLBACK reason={} conversationId={} freshness={} searchChars={}",
+                    forceWebSearch ? "user_requested" : "realtime_question",
+                    conversationId,
+                    freshnessFor(searchQuestion).code(),
+                    searchQuestion.length());
+            RagChatResponse response = answerWithWebSearch(conversationId, searchQuestion,
+                    webContext.history(), List.of(), List.of());
             rememberForLegacyTests(user, conversationId, question, response.answer());
             log.info("RAG chat completed route=WEB_FALLBACK_REALTIME conversationId={} durationMs={}",
                     conversationId, System.currentTimeMillis() - startedAt);
@@ -699,10 +725,19 @@ public class RagService {
                     List.of(), RagAnswerRoute.NO_KNOWLEDGE);
         }
 
-        if (webSearchEnabled && isRealtimeWebQuery(question)) {
-            // 实时新闻类问题直接从联网搜索取答案，避免被无关 PDF 的词法命中带入本地 RAG 路径。
-            log.info("RAG stream route selected route=WEB_FALLBACK reason=realtime_question conversationId={}", conversationId);
-            RagStreamResponse webResponse = streamWithWebSearch(conversationId, question, List.of());
+        if (webSearchEnabled && (request.webSearchRequested() || isRealtimeWebQuery(question))) {
+            // 用户强制联网，或问题要求当下信息时，直接从联网搜索取答案，
+            // 避免被无关 PDF 的词法命中带入本地 RAG 路径。
+            // 追问（「这支股票」）需先补全主体，否则搜索词没有实体，搜回来仍是泛泛内容。
+            ConversationContext webContext = resolveConversationContext(conversationId, question, contextHistory);
+            String searchQuestion = webContext.standaloneQuestion() == null
+                    ? question : webContext.standaloneQuestion();
+            log.info("RAG stream route selected route=WEB_FALLBACK reason={} conversationId={} freshness={} searchChars={}",
+                    request.webSearchRequested() ? "user_requested" : "realtime_question",
+                    conversationId,
+                    freshnessFor(searchQuestion).code(),
+                    searchQuestion.length());
+            RagStreamResponse webResponse = streamWithWebSearch(conversationId, searchQuestion, webContext.history());
             logStreamTiming("prepared", timing, "path=webSearchRealtime sources=0");
             return new RagStreamResponse(
                     instrument(webResponse.tokens(), timing, "webSearchRealtime"),
@@ -835,10 +870,11 @@ public class RagService {
             List<ChatMessage> history
     ) {
         long startedAt = System.currentTimeMillis();
-        List<WebSearchResult> webResults = webSearchService.search(question);
+        List<WebSearchResult> webResults = webSearchService.search(question, freshnessFor(question));
         log.info(
-                "RAG stream web search completed conversationId={} results={} durationMs={}",
+                "RAG stream web search completed conversationId={} freshness={} results={} durationMs={}",
                 conversationId,
+                freshnessFor(question).code(),
                 webResults.size(),
                 System.currentTimeMillis() - startedAt
         );
@@ -931,8 +967,10 @@ public class RagService {
             List<SourceDocument> contextSources
     ) {
         long startedAt = System.currentTimeMillis();
-        List<WebSearchResult> webResults = webSearchService.search(question);
-        log.info("RAG web search completed conversationId={} results={} durationMs={}", conversationId, webResults.size(), System.currentTimeMillis() - startedAt);
+        List<WebSearchResult> webResults = webSearchService.search(question, freshnessFor(question));
+        log.info("RAG web search completed conversationId={} freshness={} results={} durationMs={}",
+                conversationId, freshnessFor(question).code(), webResults.size(),
+                System.currentTimeMillis() - startedAt);
         String webContext = webResults.stream()
                 .map(this::formatWebContext)
                 .collect(Collectors.joining("\n\n"));
@@ -1222,6 +1260,8 @@ public class RagService {
         // 历史一律带入本次回答，由模型自行判断相关性，避免自然追问被误判成无关问题而丢失上下文。
         boolean needsStandaloneQuestion = containsAny(question, List.of(
                 "它", "这个", "那个", "刚才", "上面", "前面", "继续", "上一", "其中", "该方案",
+                // 「这支/这只股票」「这家公司」「该股」等指代若不改写，联网会拿原句去搜，搜不到实体。
+                "这支", "这只", "这家", "这位", "该股", "该股票", "该公司", "这只股", "这支股",
                 "还有呢", "还有吗", "还有啥", "还有没有", "还有别的", "还有其它", "还有其他",
                 "然后呢", "再说说", "再讲讲", "接着说", "继续说", "详细点", "详细说说", "展开说说", "展开讲", "细说"));
         if (!needsStandaloneQuestion) {
@@ -1560,8 +1600,29 @@ public class RagService {
     }
 
     private boolean isRealtimeWebQuery(String question) {
-        return question != null && !question.isBlank()
-                && REALTIME_WEB_QUERY.matcher(question.strip()).find();
+        if (question == null || question.isBlank()) {
+            return false;
+        }
+        String normalized = question.strip();
+        // 「这份文档里最新的公告」这类问题要读本地资料，不能被时效词带去联网。
+        if (LOCAL_DOC_CUE.matcher(normalized).find()) {
+            return false;
+        }
+        return REALTIME_WEB_QUERY.matcher(normalized).find();
+    }
+
+    /**
+     * 按问题选择联网搜索的时间窗：问「今天/刚刚/实时」用近一天，其余「最新」类用近一周。
+     * 一周内无结果时由 {@link com.example.workbench.tools.WebSearchService} 自动放宽到近一月。
+     */
+    private com.example.workbench.tools.SearchFreshness freshnessFor(String question) {
+        String normalized = question == null ? "" : question;
+        boolean today = normalized.contains("今天") || normalized.contains("今日")
+                || normalized.contains("刚刚") || normalized.contains("实时")
+                || normalized.contains("现在") || normalized.contains("目前");
+        return today
+                ? com.example.workbench.tools.SearchFreshness.DAY
+                : com.example.workbench.tools.SearchFreshness.WEEK;
     }
 
     private boolean hasEnoughKnowledge(String question, List<SourceDocument> sources) {

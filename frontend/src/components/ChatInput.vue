@@ -34,10 +34,14 @@ const props = defineProps({
   canManageModels: {
     type: Boolean,
     default: false
+  },
+  webSearch: {
+    type: Boolean,
+    default: false
   }
 })
 
-const emit = defineEmits(['send', 'stop', 'update:mode', 'update:modelId', 'manage-models'])
+const emit = defineEmits(['send', 'stop', 'update:mode', 'update:modelId', 'update:webSearch', 'manage-models'])
 const MAX_IMAGES = 3
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024
 const LONG_INPUT_WARN_CHARS = 16000
@@ -139,6 +143,10 @@ function manageModels() {
   modelQuery.value = ''
   closePlusMenu()
   emit('manage-models')
+}
+
+function toggleWebSearch() {
+  emit('update:webSearch', !props.webSearch)
 }
 
 function triggerPick() {
@@ -276,7 +284,7 @@ onBeforeUnmount(() => {
     <div class="send-row">
       <div class="chat-input-controls">
          <div class="chat-plus-menu">
-           <button ref="plusButton" type="button" class="chat-plus-trigger" :disabled="disabled" :aria-expanded="plusMenuOpen" aria-haspopup="menu" aria-label="添加附件或选项" title="截图提问 / 模式 / 模型" @click.stop="openPlusMenu">
+           <button ref="plusButton" type="button" class="chat-plus-trigger" :disabled="disabled" :aria-expanded="plusMenuOpen" aria-haspopup="menu" aria-label="添加附件或选项" title="截图提问 / 模式 / 模型 / 联网搜索" @click.stop="openPlusMenu">
              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
            </button>
            <div v-if="plusMenuOpen" class="chat-plus-popover" role="menu" aria-label="输入选项">
@@ -300,6 +308,14 @@ onBeforeUnmount(() => {
                  <span class="chat-plus-item-label">模型</span>
                  <span class="chat-plus-item-value">{{ modelLabel }}</span>
                  <svg class="chat-plus-item-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+               </button>
+               <div class="chat-plus-divider"></div>
+               <button type="button" class="chat-plus-item" role="menuitemcheckbox" :aria-checked="webSearch"
+                       aria-label="联网搜索" title="开启后跳过本地知识库，直接检索最新网络信息" @click.stop="toggleWebSearch">
+                 <span class="chat-plus-item-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M4 12h16M12 4c2.5 3 2.5 13 0 16-2.5-3-2.5-13 0-16z" /></svg></span>
+                 <span class="chat-plus-item-label">联网搜索</span>
+                 <span class="chat-plus-item-value">{{ webSearch ? '已开启' : '已关闭' }}</span>
+                 <b v-if="webSearch" class="chat-plus-item-check" aria-hidden="true">✓</b>
                </button>
              </template>
 
@@ -342,6 +358,7 @@ onBeforeUnmount(() => {
            </div>
          </div>
         <span class="chat-input-hint" :class="{ 'chat-input-hint-warn': showLongInputHint }">
+          <template v-if="webSearch">联网搜索已开启 · </template>
           <template v-if="showLongInputHint">内容较长，发送后会自动压缩（保留开头与结尾） · </template>
           {{ totalChars }} 字 · Enter 发送 · Shift + Enter 换行
         </span>

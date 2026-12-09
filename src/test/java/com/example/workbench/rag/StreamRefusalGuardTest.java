@@ -23,6 +23,21 @@ class StreamRefusalGuardTest {
         assertThat(StreamRefusalGuard.isPoliteRefusal("今天的实时热点新闻无法直接提供，建议关注新闻平台。")).isTrue();
     }
 
+    /**
+     * 线上实证：模型回答「结论：作为AI，我无法获取实时的股票行情和最新公告…」时，
+     * 旧模板词表没有「无法获取」，于是这段拒绝话术被当成正常回答直接展示给用户。
+     */
+    @Test
+    @DisplayName("「无法获取实时/最新」类拒绝话术必须识别")
+    void detectsCannotFetchRealtimeWording() {
+        String answer = "结论：作为AI，我无法获取实时的股票行情和最新公告，因此无法对春兴精工给出准确的最新分析。"
+                + "不过我可以基于公开数据和一般分析方法，为你梳理需要关注的关键点。";
+        assertThat(answer.length()).isLessThan(StreamRefusalGuard.MAX_LENGTH);
+        assertThat(StreamRefusalGuard.isPoliteRefusal(answer)).isTrue();
+        assertThat(StreamRefusalGuard.isPoliteRefusal("我无法获取最新的行情数据。")).isTrue();
+        assertThat(StreamRefusalGuard.isPoliteRefusal("我没有实时数据，只能提供历史信息。")).isTrue();
+    }
+
     @Test
     @DisplayName("正常回答不判为拒绝")
     void keepsNormalAnswer() {

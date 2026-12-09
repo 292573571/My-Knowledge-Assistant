@@ -12,7 +12,9 @@ public record LearningAssistantMessageRequest(
         Long modelId,
         LearningIntent intent,
         TeachingUserLevel userLevel,
-        @NotBlank(message = "clientRequestId 不能为空") @Size(max = 100, message = "clientRequestId 不能超过 100 个字符") String clientRequestId
+        @NotBlank(message = "clientRequestId 不能为空") @Size(max = 100, message = "clientRequestId 不能超过 100 个字符") String clientRequestId,
+        // 界面「联网搜索」开关：true 时跳过本地知识库直接联网，解决「最新信息」类问题的滞后。
+        Boolean webSearch
 ) {
     public LearningMode normalizedMode() {
         return mode == null ? LearningMode.AUTO : mode;
@@ -20,5 +22,9 @@ public record LearningAssistantMessageRequest(
 
     public TeachingUserLevel normalizedUserLevel() {
         return userLevel == null ? TeachingUserLevel.BEGINNER : userLevel;
+    }
+
+    public boolean webSearchRequested() {
+        return Boolean.TRUE.equals(webSearch);
     }
 }

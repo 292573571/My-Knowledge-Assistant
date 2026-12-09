@@ -52,7 +52,7 @@ public class BochaWebSearchClient implements WebSearchClient {
     }
 
     @Override
-    public List<WebSearchResult> search(String query) {
+    public List<WebSearchResult> search(String query, SearchFreshness freshness) {
         if (!isConfigured()) {
             log.debug("Bocha web search skipped: api key not configured");
             return List.of();
@@ -61,29 +61,43 @@ public class BochaWebSearchClient implements WebSearchClient {
         if (effectiveQuery.isBlank()) {
             return List.of();
         }
+        SearchFreshness requested = freshness == null ? SearchFreshness.WEEK : freshness;
         try {
-            Map<String, Object> payload = new LinkedHashMap<>();
-            payload.put("query", effectiveQuery);
-            payload.put("freshness", "noLimit");
-            payload.put("summary", true);
-            payload.put("count", count);
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(baseUrl.replaceAll("/+$", "") + "/v1/web-search"))
-                    .header("Authorization", "Bearer " + apiKey)
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(payload)))
-                    .timeout(Duration.ofSeconds(15))
-                    .build();
-            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> response = post(effectiveQuery, requested);
+            // freshness 取值不被接受时（400）退回不限制时间，避免整条搜索链路因参数问题失效。
+            if (response.statusCode() == 400 && requested != SearchFreshness.NONE) {
+                log.warn("Bocha rejected freshness={}, retrying with noLimit", requested.code());
+                response = post(effectiveQuery, SearchFreshness.NONE);
+            }
             if (response.statusCode() != 200) {
-                log.warn("Bocha web search failed status={} body={}", response.statusCode(), truncate(response.body()));
+                log.warn("Bocha web search failed status={} freshness={} body={}",
+                        response.statusCode(), requested.code(), truncate(response.body()));
                 return List.of();
             }
-            return parse(response.body());
+            List<WebSearchResult> results = parse(response.body());
+            log.info("Bocha web search completed freshness={} queryChars={} results={}",
+                    requested.code(), effectiveQuery.length(), results.size());
+            return results;
         } catch (Exception exception) {
             log.warn("Bocha web search error errorType={} message={}", exception.getClass().getSimpleName(), exception.getMessage());
             return List.of();
         }
+    }
+
+    private HttpResponse<String> post(String query, SearchFreshness freshness) throws Exception {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("query", query);
+        payload.put("freshness", freshness.code());
+        payload.put("summary", true);
+        payload.put("count", count);
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(baseUrl.replaceAll("/+$", "") + "/v1/web-search"))
+                .header("Authorization", "Bearer " + apiKey)
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(payload)))
+                .timeout(Duration.ofSeconds(15))
+                .build();
+        return httpClient.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
     List<WebSearchResult> parse(String json) {

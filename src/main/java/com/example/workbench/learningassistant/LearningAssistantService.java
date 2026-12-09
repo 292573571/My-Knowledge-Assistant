@@ -201,7 +201,8 @@ public class LearningAssistantService {
                 return response;
             }
             WorkbenchChatResponse result = chatService.streamChat(user,
-                     new WorkbenchChatRequest(sessionId, "rag", access.workspaceId(), modelInput),
+                     new WorkbenchChatRequest(sessionId, "rag", access.workspaceId(), modelInput,
+                             request.webSearchRequested()),
                      onToken, onRoute, onSources);
             requireRunning(execution);
             workspaceService.access(user, access.workspaceId());

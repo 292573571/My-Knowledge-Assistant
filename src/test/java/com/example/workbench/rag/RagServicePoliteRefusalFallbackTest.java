@@ -43,7 +43,7 @@ class RagServicePoliteRefusalFallbackTest {
         // 第一次 call() 返回"礼貌拒绝" → 触发兜底重路由到 web search。
         when(chatClient.call(Mockito.anyString(), Mockito.anyList(), Mockito.anyList(), Mockito.anyMap()))
                 .thenReturn("抱歉，我无法提供今天的热点新闻，建议您关注新闻平台获取最新资讯。");
-        when(webSearchService.search(Mockito.anyString())).thenReturn(List.of(
+        when(webSearchService.search(Mockito.anyString(), Mockito.any())).thenReturn(List.of(
                 new WebSearchResult("今日热点示例", "https://example.com/news", "今日热点摘要内容")
         ));
         when(chatClient.callWithWebResults(
@@ -53,7 +53,7 @@ class RagServicePoliteRefusalFallbackTest {
 
         RagChatResponse response = service.chat(new RagChatRequest("conversation-1", "今天的热点新闻"));
 
-        verify(webSearchService).search("今天的热点新闻");
+        verify(webSearchService).search(Mockito.eq("今天的热点新闻"), Mockito.any());
         verify(chatClient, atLeastOnce()).callWithWebResults(
                 Mockito.anyString(), Mockito.anyList(), Mockito.anyList(), Mockito.anyMap());
         assertThat(response.answer()).contains("基于联网搜索");
@@ -75,7 +75,7 @@ class RagServicePoliteRefusalFallbackTest {
                         "src-1", "今天我们就 Java 集合的应用场景做系统讲解", "Java 面试题整理",
                         "doc.pdf", "doc.pdf", 0
                 ).withScore(0.3)));
-        when(webSearchService.search("今天的热点新闻")).thenReturn(List.of(
+        when(webSearchService.search(Mockito.eq("今天的热点新闻"), Mockito.any())).thenReturn(List.of(
                 new WebSearchResult("今日热点示例", "https://example.com/news", "今日热点摘要内容")
         ));
         when(chatClient.callWithWebResults(
@@ -85,7 +85,7 @@ class RagServicePoliteRefusalFallbackTest {
 
         RagChatResponse response = service.chat(new RagChatRequest("conversation-1", "今天的热点新闻"));
 
-        verify(webSearchService).search("今天的热点新闻");
+        verify(webSearchService).search(Mockito.eq("今天的热点新闻"), Mockito.any());
         verify(vectorStore, never()).similaritySearch(Mockito.anyString(), Mockito.anyInt());
         assertThat(response.answer()).contains("基于联网搜索");
         assertThat(response.sources()).isEmpty();
@@ -118,7 +118,7 @@ class RagServicePoliteRefusalFallbackTest {
 
         RagChatResponse response = service.chat(new RagChatRequest("conversation-1", "今天讲讲 Java 集合"));
 
-        verify(webSearchService, never()).search(Mockito.anyString());
+        verify(webSearchService, never()).search(Mockito.anyString(), Mockito.any());
         verify(chatClient, never()).callWithWebResults(
                 Mockito.anyString(), Mockito.anyList(), Mockito.anyList(), Mockito.anyMap());
         assertThat(response.answer()).contains("Java 集合框架");
