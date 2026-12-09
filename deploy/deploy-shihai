@@ -40,6 +40,11 @@ remote_deploy() {
     if grep -qE '^[[:space:]]*root[[:space:]]+' "$nginx_conf"; then
       sed -i -E "s|^[[:space:]]*root[[:space:]]+[^;]+;|root ${expected_root};|" "$nginx_conf"
       echo "已修正 nginx root 指向 $expected_root"
+    elif grep -qE '^[[:space:]]*return[[:space:]]+301' "$nginx_conf"; then
+      # IP 入口已收敛成「只放行 /api/health，其余 301 到域名」的纯跳转 server，
+      # 没有也不需要 root；此时不能判失败，否则每次发版都会被回滚。
+      echo "nginx 配置为跳转型 server（无 root），无需修正: ${nginx_conf}"
+      return 0
     else
       echo "nginx 配置缺少 root 指令，请人工处理: $nginx_conf" >&2
       return 1

@@ -413,7 +413,7 @@ nginx 配置分三层，公共 location 只写一份：
 
 注意事项：
 
-- 发版脚本的 `fix_nginx_root` **只修 `zhihai.conf`**；该文件现在已不含 `root`/前端 location，`fix_nginx_root` 对其为空操作，换前端目录只改 `95hai-ssl.conf`。
+- 发版脚本的 `fix_nginx_root` **只修 `zhihai.conf`**；该文件现在已不含 `root`，脚本会识别「跳转型 server」并跳过修正（早期版本会在这里直接判失败，导致发版回滚）。换前端目录只改 `95hai-ssl.conf`。
 - ACME 校验目录是 `/var/www/letsencrypt`，续期依赖它可被 nginx 读取（权限 755）。
 - **IP 的 80 只留了一个精确路径 `location = /api/health` 直连应用**，因为发版脚本的公网健康检查默认打 `http://175.178.229.209/api/health`（`PUBLIC_HEALTH_URL` 可覆盖）；改成 301 或整段跳转会让发版门禁超时失败。其余路径（含 `/`、`/api/auth/*`）一律 301 到域名 HTTPS，避免口令与 Cookie 走明文。
 - `AUTH_COOKIE_SECURE` 必须保持 `true`：HTTP 明文下浏览器会丢弃 Secure Cookie，表现是「登录成功但会话不保持」。现在唯一入口是 HTTPS，这个值不应再改回 `false`。
