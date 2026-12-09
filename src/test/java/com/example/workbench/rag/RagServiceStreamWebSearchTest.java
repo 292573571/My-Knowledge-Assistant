@@ -39,6 +39,35 @@ class RagServiceStreamWebSearchTest {
     }
 
     @Test
+    void streamRoutesRealtimeNewsQuestionToWebSearchEvenWithLocalLexicalHit() {
+        VectorStore vectorStore = Mockito.mock(VectorStore.class);
+        LocalChatClient chatClient = Mockito.mock(LocalChatClient.class);
+        WebSearchService webSearchService = Mockito.mock(WebSearchService.class);
+        // 本地 PDF 含“今天”导致词法命中；实时新闻问题仍必须直接走联网搜索。
+        SourceDocument lexicalButIrrelevant = new SourceDocument(
+                "src-1", "今天我们就 Java 集合的应用场景做系统讲解", "Java 面试题整理",
+                "doc.pdf", "doc.pdf", 0
+        ).withScore(0.3);
+        when(vectorStore.similaritySearch(Mockito.anyString(), Mockito.anyInt()))
+                .thenReturn(List.of(lexicalButIrrelevant));
+        when(webSearchService.search("今天的热点新闻")).thenReturn(List.of(
+                new WebSearchResult("今日热点示例", "https://example.com/news", "今日热点摘要内容")
+        ));
+        when(chatClient.stream(Mockito.anyString(), Mockito.anyMap()))
+                .thenReturn(Flux.just("今日热点包括科技、", "教育等领域。来自 Web。"));
+        RagService service = serviceWithWebSearch(vectorStore, chatClient, webSearchService, true);
+
+        RagStreamResponse response = service.stream(new RagChatRequest("conversation-1", "今天的热点新闻"));
+
+        verify(webSearchService).search("今天的热点新闻");
+        verify(vectorStore, never()).similaritySearch(Mockito.anyString(), Mockito.anyInt());
+        assertThat(String.join("", response.tokens().collectList().block()))
+                .contains("来自 Web").doesNotContain("无法直接提供");
+        assertThat(response.sources()).isEmpty();
+        assertThat(response.route()).isEqualTo(RagAnswerRoute.WEB_FALLBACK);
+    }
+
+    @Test
     void streamSwitchesToWebSearchWhenModelEmitsPoliteRefusalUpfront() {
         VectorStore vectorStore = Mockito.mock(VectorStore.class);
         LocalChatClient chatClient = Mockito.mock(LocalChatClient.class);
@@ -53,14 +82,14 @@ class RagServiceStreamWebSearchTest {
                 new WebSearchResult("今日热点示例", "https://example.com/news", "今日热点摘要内容")
         ));
         when(chatClient.stream(Mockito.anyString(), Mockito.anyMap()))
-                .thenReturn(Flux.just("抱歉，", "我无法", "提供今天的", "热点新闻。"))
-                .thenReturn(Flux.just("今日热点包括科技、", "教育等领域。来自 Web。"));
+                .thenReturn(Flux.just("抱歉，", "我无法回答", "这个问题，", "建议补充资料。"))
+                .thenReturn(Flux.just("联网答案包括科技、", "教育等领域。来自 Web。"));
         RagService service = serviceWithWebSearch(vectorStore, chatClient, webSearchService, true);
 
-        RagStreamResponse response = service.stream(new RagChatRequest("conversation-1", "今天的热点新闻"));
+        RagStreamResponse response = service.stream(new RagChatRequest("conversation-1", "讲讲 Java 集合"));
 
         String fullText = String.join("", response.tokens().collectList().block());
-        verify(webSearchService, atLeastOnce()).search("今天的热点新闻");
+        verify(webSearchService, atLeastOnce()).search("讲讲 Java 集合");
         assertThat(fullText).doesNotContain("抱歉").doesNotContain("我无法").contains("来自 Web");
         assertThat(response.sources()).isEmpty();
         assertThat(response.route()).isEqualTo(RagAnswerRoute.WEB_FALLBACK);

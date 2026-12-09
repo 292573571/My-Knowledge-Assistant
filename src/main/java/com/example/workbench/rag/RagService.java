@@ -40,6 +40,10 @@ public class RagService {
     private static final Pattern MODEL_KNOWLEDGE_DISCLAIMER_LINE = Pattern.compile("(?m)^.*(?:基于通用大模型知识|当前知识库内容).*$\\R?");
     private static final Pattern FALLBACK_PROMPT_LEAK_LINE = Pattern.compile(
             "(?m)^\\s*(?:来源标记[:：].*|对于不确定、时效性强或需要核实的事实.*)\\R?");
+    /** 明确要求当下信息的问题不走本地知识库：本地 PDF 常因“今天/新闻”等词误命中。 */
+    private static final Pattern REALTIME_WEB_QUERY = Pattern.compile(
+            "(?:今天|今日|实时|最新|当前|现在|刚刚).{0,12}(?:新闻|热点|要闻|资讯|动态|消息)"
+                    + "|(?:新闻|热点|要闻).{0,12}(?:今天|今日|实时|最新|当前|现在)");
 
     private static final int RECENT_CONVERSATION_ROUNDS = 4;
     // 在线流式链路的 LLM 相关度筛选阈值：候选片段不超过该数量时跳过，超过时才启用语义把关。
@@ -422,6 +426,16 @@ public class RagService {
                     retrievalDebug(includeDebug, question, List.of(), List.of()), RagAnswerRoute.NO_KNOWLEDGE);
         }
 
+        if (webSearchAllowed && isRealtimeWebQuery(question)) {
+            // 时效性问题（今天的热点新闻等）必须走联网搜索；本地 PDF 里的“今天/新闻”会误命中词法门槛。
+            log.info("RAG route selected route=WEB_FALLBACK reason=realtime_question conversationId={}", conversationId);
+            RagChatResponse response = answerWithWebSearch(conversationId, question, List.of(), List.of(), List.of());
+            rememberForLegacyTests(user, conversationId, question, response.answer());
+            log.info("RAG chat completed route=WEB_FALLBACK_REALTIME conversationId={} durationMs={}",
+                    conversationId, System.currentTimeMillis() - startedAt);
+            return withDebug(response, includeDebug, question, List.of(), List.of());
+        }
+
         ConversationContext conversationContext = resolveConversationContext(conversationId, question, history);
         List<ChatMessage> relevantHistory = conversationContext.history();
         long retrievalStartedAt = System.currentTimeMillis();
@@ -681,6 +695,16 @@ public class RagService {
         if (shouldAnswerNoKnowledge(question)) {
             return new RagStreamResponse(reactor.core.publisher.Flux.just(NO_CONTEXT_ANSWER),
                     List.of(), RagAnswerRoute.NO_KNOWLEDGE);
+        }
+
+        if (webSearchEnabled && isRealtimeWebQuery(question)) {
+            // 实时新闻类问题直接从联网搜索取答案，避免被无关 PDF 的词法命中带入本地 RAG 路径。
+            log.info("RAG stream route selected route=WEB_FALLBACK reason=realtime_question conversationId={}", conversationId);
+            RagStreamResponse webResponse = streamWithWebSearch(conversationId, question, List.of());
+            logStreamTiming("prepared", timing, "path=webSearchRealtime sources=0");
+            return new RagStreamResponse(
+                    instrument(webResponse.tokens(), timing, "webSearchRealtime"),
+                    List.of(), RagAnswerRoute.WEB_FALLBACK);
         }
 
         // 指代/上下文改写（多轮对话时含一次同步 LLM）与向量检索并行执行，
@@ -1528,6 +1552,11 @@ public class RagService {
      */
     private boolean isModelPoliteRefusal(String answer) {
         return StreamRefusalGuard.isPoliteRefusal(answer);
+    }
+
+    private boolean isRealtimeWebQuery(String question) {
+        return question != null && !question.isBlank()
+                && REALTIME_WEB_QUERY.matcher(question.strip()).find();
     }
 
     private boolean hasEnoughKnowledge(String question, List<SourceDocument> sources) {

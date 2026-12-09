@@ -20,6 +20,7 @@ class StreamRefusalGuardTest {
         assertThat(StreamRefusalGuard.isPoliteRefusal("抱歉，我无法回答这个问题。")).isTrue();
         assertThat(StreamRefusalGuard.isPoliteRefusal("抱歉，我无法提供相关信息，建议您补充资料。")).isTrue();
         assertThat(StreamRefusalGuard.isPoliteRefusal("知识库中没有相关内容。")).isTrue();
+        assertThat(StreamRefusalGuard.isPoliteRefusal("今天的实时热点新闻无法直接提供，建议关注新闻平台。")).isTrue();
     }
 
     @Test

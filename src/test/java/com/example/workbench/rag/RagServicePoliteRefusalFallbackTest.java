@@ -62,6 +62,36 @@ class RagServicePoliteRefusalFallbackTest {
     }
 
     /**
+     * 时效性问题（今天的热点新闻）即使被本地 PDF 的词法命中，也必须直接走联网搜索；
+     * 不能等模型先生成一长段“我没有实时联网能力”的拒绝话术（超过守卫长度上限）。
+     */
+    @Test
+    void realtimeNewsQuestionRoutesToWebSearchBeforeLocalRetrieval() {
+        VectorStore vectorStore = Mockito.mock(VectorStore.class);
+        LocalChatClient chatClient = Mockito.mock(LocalChatClient.class);
+        WebSearchService webSearchService = Mockito.mock(WebSearchService.class);
+        when(vectorStore.similaritySearch(Mockito.anyString(), Mockito.anyInt()))
+                .thenReturn(List.of(new SourceDocument(
+                        "src-1", "今天我们就 Java 集合的应用场景做系统讲解", "Java 面试题整理",
+                        "doc.pdf", "doc.pdf", 0
+                ).withScore(0.3)));
+        when(webSearchService.search("今天的热点新闻")).thenReturn(List.of(
+                new WebSearchResult("今日热点示例", "https://example.com/news", "今日热点摘要内容")
+        ));
+        when(chatClient.callWithWebResults(
+                Mockito.anyString(), Mockito.anyList(), Mockito.anyList(), Mockito.anyMap()))
+                .thenReturn("今日热点包括科技、教育等领域的新闻。基于联网搜索的回答包含足够字数。");
+        RagService service = serviceWithWebSearch(vectorStore, chatClient, webSearchService, true);
+
+        RagChatResponse response = service.chat(new RagChatRequest("conversation-1", "今天的热点新闻"));
+
+        verify(webSearchService).search("今天的热点新闻");
+        verify(vectorStore, never()).similaritySearch(Mockito.anyString(), Mockito.anyInt());
+        assertThat(response.answer()).contains("基于联网搜索");
+        assertThat(response.sources()).isEmpty();
+    }
+
+    /**
      * 正常回答场景：chatClient.call() 返回超过 200 字的长答案 → 不触发礼貌拒绝兜底，
      * 不调用 webSearchService.search()，确保现有正常路径不被新逻辑破坏。
      */
