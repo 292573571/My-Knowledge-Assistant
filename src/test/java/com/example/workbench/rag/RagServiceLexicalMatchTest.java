@@ -65,6 +65,17 @@ class RagServiceLexicalMatchTest {
         assertThat(response.sources()).isEmpty();
     }
 
+    @Test
+    void followUpQuestionDoesNotAdoptIrrelevantDocumentJustBecauseItContainsWeakWord() {
+        // 线上故障复现：追问「还有吗」，文档只是碰巧包含「还有」二字，不应被判成知识充分。
+        String question = "还有吗";
+        String content = "除了基本类型，Java 还有包装类型，后面还有集合框架等内容。";
+        RagChatResponse response = chat(question, content);
+
+        assertThat(response.sources()).isEmpty();
+        assertThat(response.route()).isEqualTo(RagAnswerRoute.MODEL_FALLBACK);
+    }
+
     private RagChatResponse chat(String question, String content) {
         VectorStore vectorStore = Mockito.mock(VectorStore.class);
         LocalChatClient chatClient = Mockito.mock(LocalChatClient.class);

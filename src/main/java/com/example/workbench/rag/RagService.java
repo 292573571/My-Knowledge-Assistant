@@ -458,6 +458,9 @@ public class RagService {
         );
         logRetrievalDebug(question, retrievedSources, sources);
 
+        String effectiveQuestion = conversationContext.standaloneQuestion() != null
+                ? conversationContext.standaloneQuestion() : question;
+
         if (sources.isEmpty()) {
             // 完全无本地证据时：开启联网搜索则优先调用博查实时检索，否则走模型兜底。
             String route;
@@ -467,10 +470,11 @@ public class RagService {
                         "RAG route selected route=WEB_FALLBACK reason=no_local_candidates conversationId={}",
                         conversationId
                 );
-                response = answerWithWebSearch(conversationId, question, relevantHistory, retrievedSources, sources);
+                // 用改写后的完整问题去搜，避免「还有吗」这类极短追问把无意义原句当搜索词。
+                response = answerWithWebSearch(conversationId, effectiveQuestion, relevantHistory, retrievedSources, sources);
                 route = "WEB_FALLBACK_NO_LOCAL_MATCH";
             } else {
-                response = answerWithModelFallback(options, conversationId, question, relevantHistory, retrievedSources, sources);
+                response = answerWithModelFallback(options, conversationId, effectiveQuestion, relevantHistory, retrievedSources, sources);
                 route = modelFallbackEnabled ? "MODEL_FALLBACK_NO_LOCAL_MATCH" : "LOCAL_KNOWLEDGE_NO_MATCH";
             }
             rememberForLegacyTests(user, conversationId, question, response.answer());
@@ -484,8 +488,6 @@ public class RagService {
             return withDebug(response, includeDebug, question, retrievedSources, sources);
         }
 
-        String effectiveQuestion = conversationContext.standaloneQuestion() != null
-                ? conversationContext.standaloneQuestion() : question;
         if (!hasEnoughKnowledge(effectiveQuestion, sources)) {
             // 即便有候选片段，针对特定问题也可能缺少必要信息；此时不强行基于不完整资料作答。
             log.info(
@@ -495,8 +497,8 @@ public class RagService {
                     sources.size()
             );
             RagChatResponse response = webSearchAllowed
-                    ? answerWithWebSearch(conversationId, question, relevantHistory, retrievedSources, sources)
-                    : answerWithModelFallback(options, conversationId, question, relevantHistory, retrievedSources, sources);
+                    ? answerWithWebSearch(conversationId, effectiveQuestion, relevantHistory, retrievedSources, sources)
+                    : answerWithModelFallback(options, conversationId, effectiveQuestion, relevantHistory, retrievedSources, sources);
             rememberForLegacyTests(user, conversationId, question, response.answer());
             log.info(
                     "RAG chat completed route={} conversationId={} sources={} durationMs={}",
@@ -535,8 +537,8 @@ public class RagService {
                     sources.size()
             );
             RagChatResponse fallback = webSearchAllowed
-                    ? answerWithWebSearch(conversationId, question, relevantHistory, retrievedSources, sources)
-                    : answerWithModelFallback(options, conversationId, question, relevantHistory, retrievedSources, sources);
+                    ? answerWithWebSearch(conversationId, effectiveQuestion, relevantHistory, retrievedSources, sources)
+                    : answerWithModelFallback(options, conversationId, effectiveQuestion, relevantHistory, retrievedSources, sources);
             rememberForLegacyTests(user, conversationId, question, fallback.answer());
             return withDebug(fallback, includeDebug, question, retrievedSources, sources);
         }
@@ -551,7 +553,7 @@ public class RagService {
                     answer.substring(0, Math.min(answer.length(), StreamRefusalGuard.HEAD_LENGTH))
             );
             RagChatResponse webResponse = answerWithWebSearch(
-                    conversationId, question, relevantHistory, retrievedSources, sources);
+                    conversationId, effectiveQuestion, relevantHistory, retrievedSources, sources);
             rememberForLegacyTests(user, conversationId, question, webResponse.answer());
             log.info(
                     "RAG chat completed route=WEB_FALLBACK_LOCAL_REFUSAL conversationId={} sources={} durationMs={}",
@@ -756,7 +758,8 @@ public class RagService {
                         retrievedSources.size(),
                         sources.size()
                 );
-                RagStreamResponse webResponse = streamWithWebSearch(conversationId, question, relevantHistory);
+                // 用改写后的完整问题去搜，避免「还有吗」这类极短追问把无意义原句当搜索词。
+                RagStreamResponse webResponse = streamWithWebSearch(conversationId, effectiveQuestion, relevantHistory);
                 logStreamTiming("prepared", timing, "path=webSearch sources=" + webResponse.sources().size());
                 return new RagStreamResponse(
                         instrument(webResponse.tokens(), timing, "webSearch"),
@@ -801,7 +804,7 @@ public class RagService {
         // 让前端订阅时拿到正确的 web 流和 web 引用而非无关 PDF。
         RagStreamResponse response = new RagStreamResponse(baseStream, ragSources, RagAnswerRoute.LOCAL_KNOWLEDGE);
         response.setFinalSourceResolver(answer -> finalLocalSources(response, question, sources, ragSources, answer));
-        withPoliteRefusalWebSearchGuard(baseStream, response, conversationId, question, relevantHistory);
+        withPoliteRefusalWebSearchGuard(baseStream, response, conversationId, effectiveQuestion, relevantHistory);
         // 兜底计时埋点 + 直接返回 mutable response（保证 guard 后续对 sources 的替换能被订阅方拿到）。
         response.replaceTokens(instrument(response.tokens(), timing, "rag"));
         return response;
@@ -1218,7 +1221,9 @@ public class RagService {
         // 指代词只用于判断「是否需要把当前问题改写成独立问题以改善检索」，不再用于丢弃历史。
         // 历史一律带入本次回答，由模型自行判断相关性，避免自然追问被误判成无关问题而丢失上下文。
         boolean needsStandaloneQuestion = containsAny(question, List.of(
-                "它", "这个", "那个", "刚才", "上面", "前面", "继续", "上一", "其中", "该方案", "还有呢", "然后呢"));
+                "它", "这个", "那个", "刚才", "上面", "前面", "继续", "上一", "其中", "该方案",
+                "还有呢", "还有吗", "还有啥", "还有没有", "还有别的", "还有其它", "还有其他",
+                "然后呢", "再说说", "再讲讲", "接着说", "继续说", "详细点", "详细说说", "展开说说", "展开讲", "细说"));
         if (!needsStandaloneQuestion) {
             log.info("RAG conversation context kept without rewrite conversationId={} historyMessages={}",
                     conversationId, relevantHistory.size());
