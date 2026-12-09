@@ -196,6 +196,7 @@ export POSTGRES_URL='jdbc:postgresql://localhost:5432/knowledge_assistant?curren
 | `AI_CONTEXT_WINDOW_TOKENS` | `32768` | 对话模型上下文窗口；换用长上下文模型时可调大 |
 | `AI_HISTORY_MAX_TOKENS` | `3000` | 注入模型的历史消息总预算 |
 | `AI_HISTORY_MESSAGE_MAX_TOKENS` | `1500` | 单条历史消息预算 |
+| `AI_EMBEDDING_MAX_TOKENS` | `4000` | 检索问题送嵌入模型前的 token 上限；`bge-m3` 硬上限 8192，超了会 400/20015 |
 | `CHAT_OCR_MAX_BYTES` | `10485760` | 聊天截图单张大小上限（10MB） |
 | `CHAT_OCR_MAX_CHARS` | `8000` | 单张截图 OCR 文本上限 |
 | `MANAGEMENT_SERVER_PORT` | `8081` | Actuator 管理端口，绑定 `127.0.0.1` |
