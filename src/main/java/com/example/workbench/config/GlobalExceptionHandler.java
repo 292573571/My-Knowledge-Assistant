@@ -47,6 +47,20 @@ public class GlobalExceptionHandler {
                 exception.getMessage(), "illegal_argument", false);
     }
 
+    /**
+     * 路径/查询参数类型不匹配（如把 UUID 当作 Long 消息 ID 传入）：这是客户端错误，
+     * 应回 400 而不是落到兜底 500「服务暂时不可用」，否则既误导用户又掩盖真实原因。
+     */
+    @ExceptionHandler(org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<?> handleTypeMismatch(
+            org.springframework.web.method.annotation.MethodArgumentTypeMismatchException exception,
+            HttpServletRequest request, HttpServletResponse response) throws IOException {
+        log.debug("参数类型不匹配 name={} value={} requiredType={}",
+                exception.getName(), exception.getValue(), exception.getRequiredType());
+        return respond(request, response, HttpStatus.BAD_REQUEST,
+                "请求参数格式不正确", "bad_request", false);
+    }
+
     @ExceptionHandler(InvalidCredentialsException.class)
     public ResponseEntity<?> handleInvalidCredentialsException(InvalidCredentialsException exception,
                                                                 HttpServletRequest request,

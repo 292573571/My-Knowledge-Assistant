@@ -167,7 +167,20 @@ const feedbackState = ref('idle') // idle | sending | done | error
 const feedbackError = ref('')
 const reasonOpen = ref(false)
 const reasonDraft = ref('')
-const feedbackTargetId = computed(() => props.message.id ?? props.message.learning?.dbMessageId ?? null)
+// 反馈接口要求数据库消息 ID（Long）。实时消息的 message.id 是前端 createUuid() 生成的
+// UUID，不能传给后端；真正的库 ID 在 learning.dbMessageId（SSE done 事件带回）。
+// 历史消息从后端加载时 message.id 本身就是数字，可作为兜底。
+function isDbMessageId(value) {
+  if (value == null) return false
+  if (typeof value === 'number') return Number.isFinite(value)
+  return /^\d+$/.test(String(value))
+}
+const feedbackTargetId = computed(() => {
+  const dbId = props.message.learning?.dbMessageId
+  if (isDbMessageId(dbId)) return dbId
+  const id = props.message.id
+  return isDbMessageId(id) ? id : null
+})
 const feedbackEligible = computed(() => isAssistant.value && !props.streaming && !props.message.error
   && !!props.message.content && !!props.workspaceId && !!props.conversationId && feedbackTargetId.value != null)
 

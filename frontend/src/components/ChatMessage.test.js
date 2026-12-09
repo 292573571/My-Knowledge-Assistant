@@ -88,6 +88,22 @@ describe('ChatMessage 反馈', () => {
 
     expect(mocks.submitFeedback).toHaveBeenCalledWith(889, 'session-1', 1, '')
   })
+
+  it('实时消息的 id 是 UUID 时，反馈必须用 learning.dbMessageId 而不是 UUID', async () => {
+    mocks.submitFeedback.mockResolvedValue({ id: 1, rating: 1 })
+    const uuid = '51a6f5a9-a574-49a9-90c9-e2086545a7a2'
+    const wrapper = mountMessage({ id: uuid, learning: { dbMessageId: 962 } })
+    await wrapper.findAll('.feedback-button')[0].trigger('click')
+    await flushPromises()
+
+    expect(mocks.submitFeedback).toHaveBeenCalledWith(962, 'session-1', 1, '')
+    expect(mocks.submitFeedback).not.toHaveBeenCalledWith(uuid, 'session-1', 1, '')
+  })
+
+  it('只有 UUID 且没有 dbMessageId 时不渲染反馈（避免后端 400）', () => {
+    const wrapper = mountMessage({ id: '51a6f5a9-a574-49a9-90c9-e2086545a7a2' })
+    expect(wrapper.find('.message-feedback').exists()).toBe(false)
+  })
 })
 
 describe('ChatMessage AI 整理为知识页', () => {
