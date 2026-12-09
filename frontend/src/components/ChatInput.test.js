@@ -68,3 +68,87 @@ describe('ChatInput 截图问答', () => {
     expect(wrapper.emitted('send')).toBeUndefined()
   })
 })
+
+describe('ChatInput 统一「+」菜单', () => {
+  beforeEach(() => {
+    mocks.ocrChatImage.mockReset()
+    global.URL.createObjectURL = vi.fn(() => 'blob:mock')
+    global.URL.revokeObjectURL = vi.fn()
+  })
+
+  it('点「+」打开主菜单，含截图提问 / 模式 / 模型三项', async () => {
+    const wrapper = mountInput()
+    expect(wrapper.find('.chat-plus-popover').exists()).toBe(false)
+
+    await wrapper.find('.chat-plus-trigger').trigger('click')
+
+    expect(wrapper.find('.chat-plus-popover').exists()).toBe(true)
+    const labels = wrapper.findAll('.chat-plus-item-label').map(node => node.text())
+    expect(labels).toContain('截图提问')
+    expect(labels).toContain('模式')
+    expect(labels).toContain('模型')
+  })
+
+  it('截图提问项触发文件选择并关闭菜单', async () => {
+    const wrapper = mountInput()
+    const fileInput = wrapper.find('input[type="file"]')
+    const clickSpy = vi.spyOn(fileInput.element, 'click')
+
+    await wrapper.find('.chat-plus-trigger').trigger('click')
+    const screenshotItem = wrapper.findAll('.chat-plus-item').find(node => node.text().includes('截图提问'))
+    await screenshotItem.trigger('click')
+
+    expect(clickSpy).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('.chat-plus-popover').exists()).toBe(false)
+  })
+
+  it('模式子面板可选择并发 update:mode，选后关闭菜单', async () => {
+    const wrapper = mountInput()
+    await wrapper.find('.chat-plus-trigger').trigger('click')
+    const modeItem = wrapper.findAll('.chat-plus-item').find(node => node.text().includes('模式'))
+    await modeItem.trigger('click')
+
+    expect(wrapper.find('.chat-plus-subheader').text()).toContain('模式')
+    const options = wrapper.findAll('.chat-plus-item')
+    const autoOption = options.find(node => node.text().includes('自动'))
+    await autoOption.trigger('click')
+
+    expect(wrapper.emitted('update:mode')[0][0]).toBe('AUTO')
+    expect(wrapper.find('.chat-plus-popover').exists()).toBe(false)
+  })
+
+  it('模型子面板可选择并发 update:modelId', async () => {
+    const wrapper = mount(ChatInput, {
+      props: {
+        mode: 'AUTO',
+        modeLabels: { AUTO: '自动' },
+        modelId: null,
+        currentModel: { name: '当前模型', model: 'deepseek' },
+        modelOptions: [{ id: 9, name: '备用模型', model: 'fallback-model' }]
+      }
+    })
+    await wrapper.find('.chat-plus-trigger').trigger('click')
+    const modelItem = wrapper.findAll('.chat-plus-item').find(node => node.text().includes('模型'))
+    await modelItem.trigger('click')
+
+    expect(wrapper.find('.chat-plus-subheader').text()).toContain('模型')
+    const fallback = wrapper.findAll('.chat-plus-item').find(node => node.text().includes('备用模型'))
+    await fallback.trigger('click')
+
+    expect(wrapper.emitted('update:modelId')[0][0]).toBe(9)
+    expect(wrapper.find('.chat-plus-popover').exists()).toBe(false)
+  })
+
+  it('子面板返回按钮回到主菜单', async () => {
+    const wrapper = mountInput()
+    await wrapper.find('.chat-plus-trigger').trigger('click')
+    const modeItem = wrapper.findAll('.chat-plus-item').find(node => node.text().includes('模式'))
+    await modeItem.trigger('click')
+    expect(wrapper.find('.chat-plus-subheader').exists()).toBe(true)
+
+    await wrapper.find('.chat-plus-back').trigger('click')
+    expect(wrapper.find('.chat-plus-subheader').exists()).toBe(false)
+    const labels = wrapper.findAll('.chat-plus-item-label').map(node => node.text())
+    expect(labels).toContain('截图提问')
+  })
+})

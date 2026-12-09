@@ -3552,6 +3552,36 @@ textarea:focus-visible,
 .chat-model-empty { margin: 12px 8px; color: #879184; font-size: 11px; text-align: center; }
 .chat-input-controls > span { color: #879184; font-size: 10px; font-weight: 400; }
 
+/* 统一「+」附件菜单（截图提问 / 模式 / 模型），样式参考圆角卡片式弹出菜单 */
+.chat-plus-menu { position: relative; }
+.chat-plus-trigger { display: inline-flex; width: 32px; height: 32px; align-items: center; justify-content: center; border: 1px solid #cbd4c5; border-radius: 9px; color: #385d43; background: #f9f8f2; }
+.chat-plus-trigger:hover, .chat-plus-trigger[aria-expanded="true"] { border-color: #6f9b78; color: #1d5939; background: #edf5eb; }
+.chat-plus-trigger:disabled { cursor: not-allowed; opacity: .55; }
+.chat-plus-trigger svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.9; }
+.chat-plus-popover { position: absolute; z-index: 21; bottom: calc(100% + 10px); left: 0; width: 248px; max-height: min(430px, 62vh); overflow-y: auto; border: 1px solid #e2e7dc; border-radius: 16px; padding: 7px; background: #fff; box-shadow: 0 20px 46px rgba(28, 45, 33, .2), 0 2px 8px rgba(28, 45, 33, .06); }
+.chat-plus-item { display: flex; width: 100%; min-height: 42px; align-items: center; gap: 10px; border: 0; border-radius: 10px; padding: 0 9px; color: #35473b; background: transparent; font-size: 13px; text-align: left; }
+.chat-plus-item:hover, .chat-plus-item.active { color: #1d5939; background: #edf5eb; }
+.chat-plus-item:disabled { cursor: not-allowed; opacity: .5; }
+.chat-plus-item-icon { display: grid; width: 26px; height: 26px; flex: 0 0 auto; place-items: center; border-radius: 8px; color: #5d7a66; background: #f1f5f0; }
+.chat-plus-item-icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; }
+.chat-plus-item.active .chat-plus-item-icon, .chat-plus-item:hover .chat-plus-item-icon { color: #1d5939; background: #dcebdd; }
+.chat-plus-item-label { flex: 1 1 auto; min-width: 0; overflow: hidden; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.chat-plus-item-value { max-width: 92px; overflow: hidden; color: #93a197; font-size: 11px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.chat-plus-item-arrow { width: 15px; height: 15px; flex: 0 0 auto; fill: none; stroke: #aab7ac; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
+.chat-plus-item-check { flex: 0 0 auto; color: #2d6c45; font-size: 13px; }
+.chat-plus-divider { height: 1px; margin: 6px 5px; background: #e7ebdc; }
+.chat-plus-subheader { display: flex; height: 38px; align-items: center; gap: 6px; padding: 0 5px 4px; color: #35473b; font-size: 13px; font-weight: 750; border-bottom: 1px solid #eef1e8; margin-bottom: 5px; }
+.chat-plus-back { display: grid; width: 26px; height: 26px; flex: 0 0 auto; place-items: center; border: 0; border-radius: 7px; color: #5d7a66; background: transparent; }
+.chat-plus-back:hover { color: #1d5939; background: #edf5eb; }
+.chat-plus-back svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.9; }
+.chat-plus-item-stack { display: grid; gap: 2px; line-height: 1.25; }
+.chat-plus-item-stack strong { overflow: hidden; font-size: 12px; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
+.chat-plus-item-stack small { overflow: hidden; color: #93a197; font-size: 10px; font-weight: 450; text-overflow: ellipsis; white-space: nowrap; }
+.chat-plus-item-stack i { color: #6f9b78; font-style: normal; }
+.chat-plus-manage { display: flex; width: 100%; min-height: 40px; align-items: center; gap: 9px; margin-top: 6px; border: 0; border-top: 1px solid #eef1e8 !important; border-radius: 0 0 9px 9px; padding: 8px 9px 4px; color: #35473b; background: transparent; font-size: 12px; font-weight: 650; text-align: left; }
+.chat-plus-manage:hover { color: #1d5939; background: #f3f7ef; }
+.chat-plus-manage svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; }
+
 .learning-stage-sidebar { border-left-color: #dedfd3; background: #f0eee6; }
 .learning-stage-sidebar header h2 { color: #1c2c21; }
 .learning-progress-card, .learning-action-card, .learning-sources-card { border-color: #d7dcd0; background: #faf9f3; box-shadow: 0 8px 20px rgba(50, 60, 47, .04); }
@@ -3642,6 +3672,7 @@ textarea:focus-visible,
   .chat-input-controls input { width: 100px; }
   .chat-model-search input { width: 100%; }
   .chat-model-popover { width: min(300px, calc(100vw - 34px)); }
+  .chat-plus-popover { width: min(280px, calc(100vw - 34px)); }
   .chat-action-button { padding-inline: 7px; }
   .chat-action-button span { max-width: 74px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .learning-source-tooltip { top: auto !important; right: 12px; bottom: 86px; left: 12px !important; width: auto; }

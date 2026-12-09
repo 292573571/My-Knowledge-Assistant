@@ -44,11 +44,11 @@ const LONG_INPUT_WARN_CHARS = 16000
 
 const text = ref('')
 const isComposing = ref(false)
-const modeMenuOpen = ref(false)
-const modelMenuOpen = ref(false)
+// 统一的「+」附件菜单：主菜单三项（截图提问 / 模式 / 模型），模式与模型点开子面板。
+const plusMenuOpen = ref(false)
+const plusSubmenu = ref(null) // null | 'mode' | 'model'
 const modelQuery = ref('')
-const modeButton = ref(null)
-const modelButton = ref(null)
+const plusButton = ref(null)
 const fileInput = ref(null)
 const attachments = ref([])
 const dragActive = ref(false)
@@ -112,20 +112,32 @@ function onKeydown(event) {
   }
 }
 
+function closePlusMenu() {
+  plusMenuOpen.value = false
+  plusSubmenu.value = null
+}
+
+function openPlusMenu() {
+  if (props.disabled) return
+  plusMenuOpen.value = !plusMenuOpen.value
+  plusSubmenu.value = null
+  modelQuery.value = ''
+}
+
 function chooseMode(value) {
   emit('update:mode', value)
-  modeMenuOpen.value = false
+  closePlusMenu()
 }
 
 function chooseModel(value) {
   emit('update:modelId', value)
-  modelMenuOpen.value = false
   modelQuery.value = ''
+  closePlusMenu()
 }
 
 function manageModels() {
-  modelMenuOpen.value = false
   modelQuery.value = ''
+  closePlusMenu()
   emit('manage-models')
 }
 
@@ -209,20 +221,16 @@ function clearAttachments() {
 }
 
 function closeMenus(event) {
-  if (!event.target.closest('.chat-mode-menu')) {
-    modeMenuOpen.value = false
-  }
-  if (!event.target.closest('.chat-model-menu')) {
-    modelMenuOpen.value = false
+  if (!event.target.closest('.chat-plus-menu')) {
+    closePlusMenu()
   }
 }
 
 function onWindowKeydown(event) {
   if (event.key !== 'Escape') return
-  modeMenuOpen.value = false
-  modelMenuOpen.value = false
   modelQuery.value = ''
-  modeButton.value?.focus()
+  closePlusMenu()
+  plusButton.value?.focus()
 }
 
 onMounted(() => {
@@ -267,40 +275,70 @@ onBeforeUnmount(() => {
     ></textarea>
     <div class="send-row">
       <div class="chat-input-controls">
-         <button type="button" class="chat-action-button chat-attach-button" :disabled="disabled || attachments.length >= MAX_IMAGES"
-                 aria-label="上传截图" title="上传截图，或直接 Ctrl+V 粘贴" @click="triggerPick">
-           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v14H5zM8 15l3-3 2.5 2.5L16 12l3 3" /><circle cx="9" cy="9" r="1.4" /></svg>
-           <span>截图</span>
-         </button>
-         <div class="chat-mode-menu">
-           <button ref="modeButton" type="button" class="chat-action-button" :disabled="disabled" :aria-expanded="modeMenuOpen" aria-haspopup="menu" aria-label="选择学习模式" @click.stop="modeMenuOpen = !modeMenuOpen">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="modeIcons[mode] || modeIcons.AUTO" /></svg>
-            <span>{{ modeLabel }}</span>
-            <svg class="chat-action-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 9 5 5 5-5" /></svg>
-          </button>
-          <div v-if="modeMenuOpen" class="chat-mode-popover" role="menu" aria-label="学习模式">
-            <button v-for="(label, value) in modeLabels" :key="value" type="button" role="menuitemradio" :aria-checked="mode === value" :class="{ active: mode === value }" @click="chooseMode(value)">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="modeIcons[value] || modeIcons.AUTO" /></svg><span>{{ label }}</span><b v-if="mode === value" aria-hidden="true">✓</b>
-            </button>
-           </div>
-         </div>
-         <div class="chat-model-menu">
-           <button ref="modelButton" type="button" class="chat-action-button chat-model-button" :disabled="disabled" :aria-expanded="modelMenuOpen" aria-haspopup="menu" aria-label="选择对话模型" @click.stop="modelMenuOpen = !modelMenuOpen">
-             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v14H5zM8 9h8M8 12h5M8 15h8" /></svg>
-             <span>{{ modelLabel }}</span>
-             <svg class="chat-action-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 9 5 5 5-5" /></svg>
+         <div class="chat-plus-menu">
+           <button ref="plusButton" type="button" class="chat-plus-trigger" :disabled="disabled" :aria-expanded="plusMenuOpen" aria-haspopup="menu" aria-label="添加附件或选项" title="截图提问 / 模式 / 模型" @click.stop="openPlusMenu">
+             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
            </button>
-           <div v-if="modelMenuOpen" class="chat-model-popover" role="menu" aria-label="对话模型">
-             <label class="chat-model-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 4.5 4.5" /></svg><input v-model="modelQuery" type="search" placeholder="搜索模型" aria-label="搜索模型"></label>
-             <button type="button" role="menuitemradio" :aria-checked="currentModelSelected" :class="{ active: currentModelSelected }" @click="chooseModel(null)">
-               <span class="chat-model-option-main"><strong>{{ currentModel?.name || '当前配置' }}</strong><small>{{ currentModel?.model || '跟随当前配置' }}</small></span><b v-if="currentModelSelected" aria-hidden="true">✓</b>
-             </button>
-             <p v-if="!filteredVisibleModels.length && !modelQuery" class="chat-model-empty">暂无其他可用模型</p>
-             <p v-if="!filteredVisibleModels.length && modelQuery" class="chat-model-empty">没有匹配的启用模型</p>
-             <button v-for="model in filteredVisibleModels" :key="model.id" type="button" role="menuitemradio" :aria-checked="String(modelId) === String(model.id)" :class="{ active: String(modelId) === String(model.id) }" @click="chooseModel(model.id)">
-               <span class="chat-model-option-main"><strong>{{ model.name }}</strong><small>{{ model.model }}<i v-if="model.isDefault"> · 默认</i></small></span><b v-if="String(modelId) === String(model.id)" aria-hidden="true">✓</b>
-             </button>
-             <button v-if="canManageModels" type="button" class="chat-model-manage" @click="manageModels"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 12h3M11 12h9M4 17h10M18 17h2" /><circle cx="16" cy="7" r="2" /><circle cx="9" cy="12" r="2" /><circle cx="16" cy="17" r="2" /></svg><span>管理模型</span></button>
+           <div v-if="plusMenuOpen" class="chat-plus-popover" role="menu" aria-label="输入选项">
+             <!-- 主菜单：截图提问 / 模式 / 模型 -->
+             <template v-if="!plusSubmenu">
+               <button type="button" class="chat-plus-item" role="menuitem" :disabled="attachments.length >= MAX_IMAGES"
+                       aria-label="截图提问" title="上传截图，或直接 Ctrl+V 粘贴" @click="closePlusMenu(); triggerPick()">
+                 <span class="chat-plus-item-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v14H5zM8 15l3-3 2.5 2.5L16 12l3 3" /><circle cx="9" cy="9" r="1.4" /></svg></span>
+                 <span class="chat-plus-item-label">截图提问</span>
+                 <svg class="chat-plus-item-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+               </button>
+               <div class="chat-plus-divider"></div>
+               <button type="button" class="chat-plus-item" role="menuitem" aria-label="学习模式" @click.stop="plusSubmenu = 'mode'">
+                 <span class="chat-plus-item-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path :d="modeIcons[mode] || modeIcons.AUTO" /></svg></span>
+                 <span class="chat-plus-item-label">模式</span>
+                 <span class="chat-plus-item-value">{{ modeLabel }}</span>
+                 <svg class="chat-plus-item-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+               </button>
+               <button type="button" class="chat-plus-item" role="menuitem" aria-label="对话模型" @click.stop="plusSubmenu = 'model'">
+                 <span class="chat-plus-item-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v14H5zM8 9h8M8 12h5M8 15h8" /></svg></span>
+                 <span class="chat-plus-item-label">模型</span>
+                 <span class="chat-plus-item-value">{{ modelLabel }}</span>
+                 <svg class="chat-plus-item-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+               </button>
+             </template>
+
+             <!-- 子菜单：模式 -->
+             <template v-else-if="plusSubmenu === 'mode'">
+               <div class="chat-plus-subheader">
+                 <button type="button" class="chat-plus-back" aria-label="返回" @click.stop="plusSubmenu = null">
+                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6" /></svg>
+                 </button>
+                 <span>模式</span>
+               </div>
+               <button v-for="(label, value) in modeLabels" :key="value" type="button" class="chat-plus-item" role="menuitemradio" :aria-checked="mode === value" :class="{ active: mode === value }" @click="chooseMode(value)">
+                 <span class="chat-plus-item-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path :d="modeIcons[value] || modeIcons.AUTO" /></svg></span>
+                 <span class="chat-plus-item-label">{{ label }}</span>
+                 <b v-if="mode === value" class="chat-plus-item-check" aria-hidden="true">✓</b>
+               </button>
+             </template>
+
+             <!-- 子菜单：模型 -->
+             <template v-else>
+               <div class="chat-plus-subheader">
+                 <button type="button" class="chat-plus-back" aria-label="返回" @click.stop="plusSubmenu = null">
+                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6" /></svg>
+                 </button>
+                 <span>模型</span>
+               </div>
+               <label class="chat-model-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 4.5 4.5" /></svg><input v-model="modelQuery" type="search" placeholder="搜索模型" aria-label="搜索模型"></label>
+               <button type="button" class="chat-plus-item" role="menuitemradio" :aria-checked="currentModelSelected" :class="{ active: currentModelSelected }" @click="chooseModel(null)">
+                 <span class="chat-plus-item-label chat-plus-item-stack"><strong>{{ currentModel?.name || '当前配置' }}</strong><small>{{ currentModel?.model || '跟随当前配置' }}</small></span>
+                 <b v-if="currentModelSelected" class="chat-plus-item-check" aria-hidden="true">✓</b>
+               </button>
+               <p v-if="!filteredVisibleModels.length && !modelQuery" class="chat-model-empty">暂无其他可用模型</p>
+               <p v-if="!filteredVisibleModels.length && modelQuery" class="chat-model-empty">没有匹配的启用模型</p>
+               <button v-for="model in filteredVisibleModels" :key="model.id" type="button" class="chat-plus-item" role="menuitemradio" :aria-checked="String(modelId) === String(model.id)" :class="{ active: String(modelId) === String(model.id) }" @click="chooseModel(model.id)">
+                 <span class="chat-plus-item-label chat-plus-item-stack"><strong>{{ model.name }}</strong><small>{{ model.model }}<i v-if="model.isDefault"> · 默认</i></small></span>
+                 <b v-if="String(modelId) === String(model.id)" class="chat-plus-item-check" aria-hidden="true">✓</b>
+               </button>
+               <button v-if="canManageModels" type="button" class="chat-plus-manage" @click="manageModels"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 12h3M11 12h9M4 17h10M18 17h2" /><circle cx="16" cy="7" r="2" /><circle cx="9" cy="12" r="2" /><circle cx="16" cy="17" r="2" /></svg><span>管理模型</span></button>
+             </template>
            </div>
          </div>
         <span class="chat-input-hint" :class="{ 'chat-input-hint-warn': showLongInputHint }">
