@@ -36,6 +36,13 @@ public class PgVectorStoreAdapter implements ScopedVectorStore {
     private final DocumentChunkRepository repository;
     private final ObjectProvider<EmbeddingModel> embeddingModelProvider;
 
+    private PromptBudget promptBudget = PromptBudget.defaults();
+    /**
+     * 单次向量化允许的最大 token。bge-m3 的硬上限是 8192，超了 provider 直接 400/20015；
+     * 这里取更保守的值，超长提问会被裁剪后再检索，不再把整段日志直接丢给嵌入模型。
+     */
+    private int embeddingMaxTokens = 4000;
+
     @PersistenceContext
     private EntityManager entityManager;
 
@@ -46,6 +53,28 @@ public class PgVectorStoreAdapter implements ScopedVectorStore {
                                 ObjectProvider<EmbeddingModel> embeddingModelProvider) {
         this.repository = repository;
         this.embeddingModelProvider = embeddingModelProvider;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setPromptBudget(PromptBudget promptBudget) {
+        if (promptBudget != null) this.promptBudget = promptBudget;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setEmbeddingMaxTokens(
+            @org.springframework.beans.factory.annotation.Value("${app.ai.embedding-max-tokens:4000}") int embeddingMaxTokens) {
+        if (embeddingMaxTokens > 0) this.embeddingMaxTokens = embeddingMaxTokens;
+    }
+
+    /** 检索问题按嵌入模型预算裁剪：保留首尾，中间显式标注省略，避免超限报错。 */
+    String guardEmbeddingQuery(String query) {
+        if (query == null) return "";
+        String trimmed = promptBudget.truncateToTokens(query, embeddingMaxTokens);
+        if (!trimmed.equals(query)) {
+            log.warn("检索问题超出嵌入模型预算，已裁剪后向量化 originalChars={} keptChars={} embeddingMaxTokens={}",
+                    query.length(), trimmed.length(), embeddingMaxTokens);
+        }
+        return trimmed;
     }
 
     @Override
@@ -173,13 +202,14 @@ public class PgVectorStoreAdapter implements ScopedVectorStore {
             return List.of();
         }
         float[] queryVector;
+        String embeddingQuery = guardEmbeddingQuery(query);
         try {
-            queryVector = embeddingModel.embed(query);
+            queryVector = embeddingModel.embed(embeddingQuery);
         } catch (RuntimeException exception) {
             // 向量化失败时把查询长度和模型打到日志里：超长输入最先炸的是 embedding，而不是聊天模型，
             // 上层只能看到 400/20015，没有这两个数字无法判断是「输入太长」还是「模型配置错了」。
             log.error("pgvector 查询向量化失败 queryChars={} model={} cause={}",
-                    query == null ? 0 : query.length(),
+                    embeddingQuery.length(),
                     embeddingModel.getClass().getSimpleName(),
                     exception.getMessage());
             throw exception;

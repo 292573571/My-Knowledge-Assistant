@@ -114,6 +114,27 @@ class PgVectorStoreAdapterTest {
     }
 
     @Test
+    void longQueryIsTrimmedBeforeEmbedding() {
+        when(embeddingModel.embed(anyString())).thenReturn(new float[]{0.5f});
+        Query query = mock(Query.class);
+        when(entityManager.createNativeQuery(anyString())).thenReturn(query);
+        when(query.setParameter(anyString(), any())).thenReturn(query);
+        when(query.getResultList()).thenReturn(List.of());
+
+        // bge-m3 硬上限 8192 token；这里用 30000 个中文字（≈30000 token）复现线上失败输入。
+        String huge = "中".repeat(30_000);
+        adapter.similaritySearch(huge, 5, "1", Set.of("ws-1"));
+
+        org.mockito.ArgumentCaptor<String> embedded = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(embeddingModel).embed(embedded.capture());
+        assertThat(embedded.getValue().length()).isLessThan(huge.length());
+        assertThat(embedded.getValue()).contains("已自动压缩");
+        // 保留首尾：开头和结尾的原文都要在裁剪结果里。
+        assertThat(embedded.getValue()).startsWith("中");
+        assertThat(embedded.getValue()).endsWith("中");
+    }
+
+    @Test
     void refreshVisibilityMetadataUpdatesThreeColumnsPerChunk() {
         Query update = mock(Query.class);
         when(entityManager.createNativeQuery(anyString())).thenReturn(update);
