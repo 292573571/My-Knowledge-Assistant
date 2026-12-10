@@ -24,13 +24,22 @@ public final class WebSearchNeedResolver {
     private static final String JUDGEMENT_TERM =
             "(?:怎么样|如何看|怎么看|怎样看|值不值|值得买|值得关注|能不能买|能不能卖"
                     + "|该不该买|该不该卖|前景|趋势|分析一下|分析下|帮我分析|点评|评价|看法|建议关注)";
+    /**
+     * 价格涨跌/异动问句本身就是时效问题（「为什么涨」「涨停了吗」「跌这么多」），
+     * 不依赖时间词也应联网。否则「它为什么涨」改写成「XX 为什么涨」后仍被判为不需要联网，改写就白做了。
+     */
+    private static final String MOVEMENT_TERM =
+            "(?:(?:为什么|为何|怎么|咋|凭什么|什么原因)(?:会|能|要|就这么)?(?:一直|持续)?(?:大幅|大)?(?:上涨|下跌|涨|跌)"
+                    + "|(?:大涨|大跌|暴涨|暴跌|飙升|跳水|涨停|跌停)"
+                    + "|(?:涨|跌)(?:停|幅|了|得很|得凶|这么多|那么多))";
     private static final Pattern NEEDS_FRESH_INFO = Pattern.compile(
             TIME_TERM + ".{0,16}" + TOPIC_TERM
                     + "|" + TOPIC_TERM + ".{0,16}" + TIME_TERM
                     + "|" + TIME_TERM + ".{0,16}" + JUDGEMENT_TERM
                     + "|" + JUDGEMENT_TERM + ".{0,16}" + TIME_TERM
                     + "|" + TOPIC_TERM + ".{0,16}" + JUDGEMENT_TERM
-                    + "|" + JUDGEMENT_TERM + ".{0,20}" + TOPIC_TERM);
+                    + "|" + JUDGEMENT_TERM + ".{0,20}" + TOPIC_TERM
+                    + "|" + MOVEMENT_TERM);
 
     /**
      * 明确指向本地文档/本地代码的问题不让时效词带去联网。
@@ -48,6 +57,13 @@ public final class WebSearchNeedResolver {
             "^(?:还有(?:吗|呢|啥|没有|别的|其它|其他)?|然后呢|再说说?|再讲讲?|接着说|继续说?"
                     + "|详细(?:点|说说|讲讲)?|展开(?:说说|讲讲)?|细说|具体来说|怎么说|此|其"
                     + "|它|这个|那个|这支|这只|这家|该股|该股票|该公司|上一[个条点]|刚才那个)$");
+
+    /**
+     * 复杂指代：句中含指代词但没有具体实体，靠规则无法正确补全（如「它为什么涨」「这家公司怎么解释」）。
+     * 命中且规则借不到实体时，才值得多花一次 LLM 做独立问题改写。
+     */
+    private static final Pattern REFERENTIAL = Pattern.compile(
+            "(?:它|这个|那个|这支|这只|这家|这位|该股|该股票|该公司|上述|前面|刚才|上一[个条点])");
 
     private WebSearchNeedResolver() {
     }
@@ -89,6 +105,22 @@ public final class WebSearchNeedResolver {
             }
         }
         return question;
+    }
+
+    /**
+     * 是否值得为「复杂指代」多花一次 LLM 改写：含指代词（「它/这个/这家/该股/上述/前面」等）但没有具体实体。
+     * 这类问题规则补不全实体——即使已命中时效判定（如「它为什么涨」），拿原句去搜也搜不到东西，
+     * 需要结合历史由模型改写成独立问题，再用改写结果做时效判定与搜索。纯本地文档/代码问题不改写。
+     */
+    public static boolean needsStandaloneRewrite(String question) {
+        if (question == null || question.isBlank()) {
+            return false;
+        }
+        String normalized = question.strip();
+        if (LOCAL_DOC_CUE.matcher(normalized).find()) {
+            return false;
+        }
+        return REFERENTIAL.matcher(normalized).find();
     }
 
     /** 问「今天/刚刚/实时」取近一天，其余「最新」类问题取近一周；过窄无结果时由搜索服务自行放宽。 */

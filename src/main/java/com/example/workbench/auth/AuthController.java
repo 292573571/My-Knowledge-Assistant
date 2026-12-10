@@ -8,6 +8,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import java.time.Duration;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.CacheControl;
@@ -27,6 +29,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
+
+    private static final Logger log = LoggerFactory.getLogger(AuthController.class);
 
     private final AuthService authService;
     private final UserProfileService userProfileService;
@@ -169,7 +173,10 @@ public class AuthController {
                 auditService.record(actor, "system", action, resourceType, resourceId, outcome, reasonCode,
                         requestId(request));
             }
-        } catch (RuntimeException ignored) {
+        } catch (RuntimeException exception) {
+            // 审计失败不能影响主业务（如登录/改密），但要留痕，避免审计静默丢失无从排查。
+            log.warn("审计写入失败 action={} resource={} outcome={} requestId={} error={}",
+                    action, resourceType, outcome, requestId(request), exception.toString());
         }
     }
 
@@ -178,7 +185,10 @@ public class AuthController {
         try {
             auditService.record(actorPublicId, "system", action, resourceType, resourceId, outcome, reasonCode,
                     requestId(request));
-        } catch (RuntimeException ignored) {
+        } catch (RuntimeException exception) {
+            // 同上：审计失败留痕，但不影响主业务。
+            log.warn("审计写入失败 action={} resource={} outcome={} requestId={} error={}",
+                    action, resourceType, outcome, requestId(request), exception.toString());
         }
     }
 

@@ -69,4 +69,25 @@ class WebSearchNeedResolverTest {
         assertThat(WebSearchNeedResolver.effectiveQuestion(
                 "讲讲 Java 集合", List.of("春兴精工最近怎么样"))).isEqualTo("讲讲 Java 集合");
     }
+
+    @Test
+    void priceMovementQuestionCountsAsFresh() {
+        // 涨跌异动本身就是时效问题，即使没有时间词也要联网，否则指代改写后仍不肯搜。
+        assertThat(WebSearchNeedResolver.needsFreshWebInfo("春兴精工为什么涨")).isTrue();
+        assertThat(WebSearchNeedResolver.needsFreshWebInfo("它为什么跌了")).isTrue();
+        assertThat(WebSearchNeedResolver.needsFreshWebInfo("涨停了吗")).isTrue();
+        assertThat(WebSearchNeedResolver.needsFreshWebInfo("这只股票怎么涨这么多")).isTrue();
+    }
+
+    @Test
+    void referentialQuestionNeedsStandaloneRewrite() {
+        // 含指代词、无实体的问句需要模型改写补全实体再搜。
+        assertThat(WebSearchNeedResolver.needsStandaloneRewrite("它为什么涨")).isTrue();
+        assertThat(WebSearchNeedResolver.needsStandaloneRewrite("这家公司怎么看")).isTrue();
+        assertThat(WebSearchNeedResolver.needsStandaloneRewrite("该股票最近怎么样")).isTrue();
+        // 有具体实体、纯本地文档/代码问题不需要改写。
+        assertThat(WebSearchNeedResolver.needsStandaloneRewrite("春兴精工最近怎么样")).isFalse();
+        assertThat(WebSearchNeedResolver.needsStandaloneRewrite("讲讲 Java 集合")).isFalse();
+        assertThat(WebSearchNeedResolver.needsStandaloneRewrite("这个接口怎么配置")).isFalse();
+    }
 }

@@ -9,6 +9,8 @@ import com.example.workbench.config.HttpRequestLoggingFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,6 +26,8 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("/api/model-config")
 public class ModelConfigController {
+
+    private static final Logger log = LoggerFactory.getLogger(ModelConfigController.class);
 
     private final AiModelService aiModelService;
     private final UserModelConfigService userModelConfigService;
@@ -155,7 +159,10 @@ public class ModelConfigController {
         try {
             auditService.record(user(request), "system", action, "MODEL_CONFIG", resourceId, outcome, reasonCode,
                     requestId(request));
-        } catch (RuntimeException ignored) {
+        } catch (RuntimeException exception) {
+            // 审计失败留痕但不阻断模型配置操作，避免日志完全静默、事后无从追查。
+            log.warn("审计写入失败 action={} resourceId={} outcome={} error={}",
+                    action, resourceId, outcome, exception.toString());
         }
     }
 

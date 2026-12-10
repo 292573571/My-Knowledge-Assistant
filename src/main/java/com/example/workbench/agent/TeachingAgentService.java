@@ -152,8 +152,9 @@ public class TeachingAgentService {
 
     /**
      * 教学模式联网：与 RAG 聊天共用同一套时效判定，命中时把搜索结果以不可信块注入 prompt。
-     * 纯追问（「还有吗」等）本身无时效词，会借用最近一条含时效信息的历史问题作为搜索词，
-     * 使"追问上一轮的时效问题"也能自动联网；借不到则保持不联网。
+     * 纯追问（「还有吗」等）本身无时效词，会借用最近一条含时效信息的历史问题作为搜索词；
+     * 复杂指代（「它为什么涨」「这家公司怎么解释」）规则补不全实体，则用一次带超时的模型调用
+     * 改写成独立问题再判定/搜索；借不到或改写失败都保持不联网。
      * 未配置搜索源、搜索异常、空结果都静默降级为不带联网资料，不阻断教学主链路。
      */
     String webContext(String question, String sessionId, AppUser user, String workspaceId) {
@@ -162,6 +163,16 @@ public class TeachingAgentService {
         }
         List<String> previousQuestions = previousUserQuestions(user, workspaceId, sessionId, question);
         String effectiveQuestion = WebSearchNeedResolver.effectiveQuestion(question, previousQuestions);
+        // 规则能把纯追问借成历史时效问题时，直接用借来的问题，省一次模型调用；
+        // 规则借不到（effectiveQuestion 仍是原句）且含指代词、无实体时，才用模型改写补全实体。
+        // 改写不出独立问题（如模型也无法确定主体）就放弃联网——拿没有实体的原句去搜也搜不到东西。
+        if (effectiveQuestion.equals(question) && WebSearchNeedResolver.needsStandaloneRewrite(question)) {
+            String rewritten = rewriteStandaloneQuestion(question, user, workspaceId, sessionId);
+            if (rewritten == null) {
+                return "";
+            }
+            effectiveQuestion = rewritten;
+        }
         if (!WebSearchNeedResolver.needsFreshWebInfo(effectiveQuestion)) {
             return "";
         }
@@ -290,6 +301,110 @@ public class TeachingAgentService {
             questions.add(content);
         }
         return questions;
+    }
+
+    /**
+     * 复杂指代改写：把「它/这个/这家」这类依赖上下文的问句，用会话历史补全成能独立搜索的问题。
+     * 只在规则补不全、且判定为复杂指代时才调用。带超时，失败/空结果返回 null，调用方降级为不联网。
+     */
+    private String rewriteStandaloneQuestion(String question, AppUser user, String workspaceId, String sessionId) {
+        if (user == null || workspaceId == null || sessionId == null || sessionId.isBlank()) {
+            return null;
+        }
+        List<ChatMessage> recent;
+        try {
+            if (conversationContextStore == null) {
+                return null;
+            }
+            recent = conversationContextStore.recent(user, workspaceId, sessionId, TEACHING_HISTORY_ROUNDS);
+        } catch (RuntimeException exception) {
+            log.warn("Teaching Agent 读取历史用于指代改写失败 sessionId={} message={}",
+                    sessionId, exception.getMessage());
+            return null;
+        }
+        if (recent == null || recent.isEmpty()) {
+            return null;
+        }
+        List<ChatMessage> history = withoutCurrentQuestion(recent, question);
+        if (history.isEmpty()) {
+            return null;
+        }
+        String prompt = """
+                判断「用户当前问题」是否依赖之前的对话才能正确理解。
+                如果依赖，把指代和省略补全成一个能独立搜索的完整问题，严格只输出一行：
+                RELATED: 补全后的完整问题
+                如果不依赖，严格只输出：INDEPENDENT
+                独立问题必须保留当前用户的真实意图和关键技术词，不要回答问题，不要添加解释。
+
+                用户当前问题：
+                %s
+                """.formatted(question.strip());
+        try {
+            ResolvedClient client = resolveClientWithSpec();
+            CompletableFuture<String> future = CompletableFuture.supplyAsync(() -> client.client().prompt()
+                    .system("你是一个只做问题改写的助手，按用户要求严格输出 RELATED: 或 INDEPENDENT。")
+                    .messages(toMessages(history))
+                    .user(prompt)
+                    .call()
+                    .chatResponse()
+                    .getResult().getOutput().getText(), aiExecutor);
+            String generated = future.get(6, TimeUnit.SECONDS);
+            String rewritten = parseStandaloneQuestion(generated, question);
+            if (rewritten != null) {
+                log.info("Teaching Agent 指代改写完成 sessionId={} originalChars={} rewrittenChars={}",
+                        sessionId, question.length(), rewritten.length());
+            }
+            return rewritten;
+        } catch (java.util.concurrent.TimeoutException exception) {
+            log.warn("Teaching Agent 指代改写超时 sessionId={}", sessionId);
+            return null;
+        } catch (Exception exception) {
+            log.warn("Teaching Agent 指代改写失败 sessionId={} errorType={} message={}",
+                    sessionId, exception.getClass().getSimpleName(), exception.getMessage());
+            return null;
+        }
+    }
+
+    /** 只解析 RELATED: 前缀的独立问题；与 RAG 侧同一语义，独立问题等同原句时视为无效。 */
+    private static String parseStandaloneQuestion(String generated, String originalQuestion) {
+        if (generated == null || generated.isBlank()) {
+            return null;
+        }
+        String normalized = generated.strip();
+        int idx = normalized.indexOf("RELATED:");
+        if (idx < 0) {
+            return null;
+        }
+        String standalone = normalized.substring(idx + "RELATED:".length()).strip();
+        if (standalone.isBlank() || standalone.equalsIgnoreCase(originalQuestion.strip())) {
+            return null;
+        }
+        return standalone;
+    }
+
+    private List<ChatMessage> withoutCurrentQuestion(List<ChatMessage> history, String question) {
+        List<ChatMessage> result = new ArrayList<>();
+        for (ChatMessage message : history) {
+            String content = message.content() == null ? "" : message.content().strip();
+            if (content.isEmpty()) {
+                continue;
+            }
+            if ("user".equalsIgnoreCase(message.role()) && isCurrentQuestion(content, question)) {
+                continue;
+            }
+            result.add(new ChatMessage(message.role(), content));
+        }
+        return result;
+    }
+
+    private List<Message> toMessages(List<ChatMessage> history) {
+        List<Message> messages = new ArrayList<>();
+        for (ChatMessage message : history) {
+            messages.add("user".equalsIgnoreCase(message.role())
+                    ? new UserMessage(message.content())
+                    : new AssistantMessage(message.content()));
+        }
+        return messages;
     }
 
     private List<Message> teachingHistory(AppUser user, String workspaceId, String sessionId, String currentQuestion) {

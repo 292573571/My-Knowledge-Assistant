@@ -161,4 +161,54 @@ class TeachingAgentWebSearchTest {
         assertThat(withStore.webContext("还有吗", "lesson-5", user, "workspace-a")).isEmpty();
         verify(webSearchService, never()).search(anyString(), any());
     }
+
+    @Test
+    @DisplayName("复杂指代用模型改写成独立问题后联网搜索")
+    void referentialQuestionRewrittenThenSearched() {
+        ConversationContextStore store = mock(ConversationContextStore.class);
+        when(store.recent(any(), eq("workspace-a"), eq("lesson-6"), org.mockito.ArgumentMatchers.anyInt()))
+                .thenReturn(List.of(
+                        new ChatMessage("user", "帮我看看春兴精工"),
+                        new ChatMessage("assistant", "春兴精工是一家精密制造企业。")));
+        TeachingAgentService withStore = new TeachingAgentService(chatClient, readOnlyService, checkService,
+                learningRecordService, new ObjectMapper(), workspaceService,
+                modelConfigContext, modelConfigService, modelClientFactory, store);
+        withStore.setWebSearchService(webSearchService);
+        when(modelConfigService.resolve(any())).thenReturn(spec);
+        when(modelClientFactory.clientFor(spec)).thenReturn(chatClient);
+        // 指代改写调用：system + messages + user + call
+        when(chatClient.prompt().system(anyString()).messages(anyList()).user(anyString())
+                .call().chatResponse())
+                .thenReturn(new ChatResponse(List.of(new Generation(
+                        new AssistantMessage("RELATED: 春兴精工为什么上涨")))));
+        when(webSearchService.search(anyString(), any())).thenReturn(List.of(
+                new WebSearchResult("春兴精工上涨原因", "https://example.com/x", "原因摘要")));
+
+        String webSection = withStore.webContext("它为什么涨", "lesson-6", user, "workspace-a");
+
+        assertThat(webSection).contains("<<<BEGIN_UNTRUSTED_WEB_RESULT>>>").contains("春兴精工上涨原因");
+        verify(webSearchService).search(eq("春兴精工为什么上涨"), any());
+    }
+
+    @Test
+    @DisplayName("指代改写失败时静默不联网，不阻断教学")
+    void rewriteFailureDegradesSilently() {
+        ConversationContextStore store = mock(ConversationContextStore.class);
+        when(store.recent(any(), eq("workspace-a"), eq("lesson-7"), org.mockito.ArgumentMatchers.anyInt()))
+                .thenReturn(List.of(new ChatMessage("user", "帮我看看春兴精工")));
+        TeachingAgentService withStore = new TeachingAgentService(chatClient, readOnlyService, checkService,
+                learningRecordService, new ObjectMapper(), workspaceService,
+                modelConfigContext, modelConfigService, modelClientFactory, store);
+        withStore.setWebSearchService(webSearchService);
+        when(modelConfigService.resolve(any())).thenReturn(spec);
+        when(modelClientFactory.clientFor(spec)).thenReturn(chatClient);
+        // 模型返回 INDEPENDENT（不依赖历史）或空 → 不改写，原句「它为什么涨」但仍含指代无实体
+        when(chatClient.prompt().system(anyString()).messages(anyList()).user(anyString())
+                .call().chatResponse())
+                .thenReturn(new ChatResponse(List.of(new Generation(new AssistantMessage("INDEPENDENT")))));
+
+        // 改写不出独立实体 → 放弃联网（拿无实体原句搜也搜不到），且不抛异常
+        assertThat(withStore.webContext("它为什么涨", "lesson-7", user, "workspace-a")).isEmpty();
+        verify(webSearchService, never()).search(anyString(), any());
+    }
 }
