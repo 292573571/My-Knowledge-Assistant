@@ -43,7 +43,7 @@
 
 问题明确指向本地文档或本地代码（含「文档/资料/知识库/文件/这份/课件/笔记/代码/函数/接口/SQL/报错/日志」等）时不走上述自动判定，仍以本地资料为准——避免「分析一下这段代码」被带去搜网。单独出现「分析一下」也不会触发联网，必须与时间词或强时效主题词同现。
 
-教学模式（主题教学/复习/实践）共用同一套时效判定（`tools/WebSearchNeedResolver`）：命中时系统自动检索最新网络资料，以不可信块注入教学 prompt；未命中或本地文档/代码类问题仍只查知识库。联网结果不作为本地来源展示。
+教学模式（主题教学/复习/实践）共用同一套时效判定（`tools/WebSearchNeedResolver`）：命中时系统自动检索最新网络资料，以不可信块注入教学 prompt；未命中或本地文档/代码类问题仍只查知识库。联网结果不作为本地来源展示。教学模式的纯追问（如「还有吗」「然后呢」「这支股票」）本身不带实体或时效词，会借用会话历史里最近一条含时效信息的问题作为判定与搜索词；历史里借不到就保持不联网，避免把本地问题或无关追问带去搜索。
 
 追问会先把「这支/这只股票」「这家公司」等指代补全为具体主体再检索或联网，否则搜索词没有实体，只能搜回泛泛内容。
 
@@ -411,6 +411,11 @@ su - deploy -c 'sudo -n /usr/local/sbin/deploy-shihai --help'
 
 > 维护提醒：`deploy-shihai install <新脚本>` 会替换 `/usr/local/sbin/deploy-shihai` 本身。临时维护脚本必须在一次 sudo 调用内完成「执行 + 自恢复」，否则之后无法再用 `deploy-shihai install` 恢复干净版（sudoers 只允许调用这个固定路径）。
 
+生产运维提醒：
+
+- PostgreSQL 跑在 `my-pgvector` 容器，restart 策略必须保持 `unless-stopped`，否则宿主机重启后数据库不自启、应用随之不可用。可用 `docker update --restart unless-stopped my-pgvector` 加固（无需重启容器）。数据库端口只绑 `127.0.0.1`，不对公网开放。
+- 旧 release 用 `deploy-shihai cleanup <当前40位commit>` 清理：它保留指定版本、删掉其它 release 和旧备份，但会保留最近一次备份作回滚点。发版门禁通过后脚本也会按同样策略自动清理。
+
 ### 线上访问与 HTTPS
 
 生产入口：`https://95hai.asia`，HTTP 自动 301 跳转 HTTPS。证书由 Let's Encrypt 签发（`certbot certonly --webroot`），
@@ -725,7 +730,7 @@ mvn test
 ```bash
 cd frontend
 yarn lint
-yarn test        # Vitest，当前 43 例
+yarn test        # Vitest，当前 55 例
 yarn build
 ```
 
