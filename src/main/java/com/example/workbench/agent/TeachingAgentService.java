@@ -145,18 +145,30 @@ public class TeachingAgentService {
         this.webSearchService = webSearchService;
     }
 
+    /** 兼容单测与无会话上下文的调用：不读取历史，仅按当前问题判定。 */
+    String webContext(String question, String sessionId) {
+        return webContext(question, sessionId, null, null);
+    }
+
     /**
      * 教学模式联网：与 RAG 聊天共用同一套时效判定，命中时把搜索结果以不可信块注入 prompt。
+     * 纯追问（「还有吗」等）本身无时效词，会借用最近一条含时效信息的历史问题作为搜索词，
+     * 使"追问上一轮的时效问题"也能自动联网；借不到则保持不联网。
      * 未配置搜索源、搜索异常、空结果都静默降级为不带联网资料，不阻断教学主链路。
      */
-    String webContext(String question, String sessionId) {
-        if (webSearchService == null || !WebSearchNeedResolver.needsFreshWebInfo(question)) {
+    String webContext(String question, String sessionId, AppUser user, String workspaceId) {
+        if (webSearchService == null) {
+            return "";
+        }
+        List<String> previousQuestions = previousUserQuestions(user, workspaceId, sessionId, question);
+        String effectiveQuestion = WebSearchNeedResolver.effectiveQuestion(question, previousQuestions);
+        if (!WebSearchNeedResolver.needsFreshWebInfo(effectiveQuestion)) {
             return "";
         }
         long startedAt = System.nanoTime();
         try {
-            var freshness = WebSearchNeedResolver.freshnessFor(question);
-            List<WebSearchResult> results = webSearchService.search(question, freshness);
+            var freshness = WebSearchNeedResolver.freshnessFor(effectiveQuestion);
+            List<WebSearchResult> results = webSearchService.search(effectiveQuestion, freshness);
             if (results.isEmpty()) {
                 return "";
             }
@@ -244,6 +256,42 @@ public class TeachingAgentService {
      * <p>用户消息在调用本服务前已落库，末尾那条与当前问题相同的 user 消息会被剔除，
      * 避免与本次 userPrompt 重复。读取失败时降级为不带历史，不阻断讲解。
      */
+    /**
+     * 取最近的用户提问（新→旧），供纯追问借用搜索词。失败/缺席时返回空列表，
+     * 调用方据此保持"不联网"的降级行为，不阻断教学主链路。
+     */
+    private List<String> previousUserQuestions(AppUser user, String workspaceId, String sessionId,
+                                               String currentQuestion) {
+        if (conversationContextStore == null || user == null || workspaceId == null
+                || sessionId == null || sessionId.isBlank()) {
+            return List.of();
+        }
+        List<ChatMessage> recent;
+        try {
+            recent = conversationContextStore.recent(user, workspaceId, sessionId, TEACHING_HISTORY_ROUNDS);
+        } catch (RuntimeException exception) {
+            log.warn("Teaching Agent 读取历史用于追问联网失败 sessionId={} message={}",
+                    sessionId, exception.getMessage());
+            return List.of();
+        }
+        if (recent == null || recent.isEmpty()) {
+            return List.of();
+        }
+        List<String> questions = new ArrayList<>();
+        for (int i = recent.size() - 1; i >= 0; i--) {
+            ChatMessage message = recent.get(i);
+            if (!"user".equalsIgnoreCase(message.role()) || message.content() == null) {
+                continue;
+            }
+            String content = message.content().strip();
+            if (content.isEmpty() || isCurrentQuestion(content, currentQuestion)) {
+                continue;
+            }
+            questions.add(content);
+        }
+        return questions;
+    }
+
     private List<Message> teachingHistory(AppUser user, String workspaceId, String sessionId, String currentQuestion) {
         if (conversationContextStore == null || sessionId == null || sessionId.isBlank()) {
             return List.of();
@@ -305,7 +353,7 @@ public class TeachingAgentService {
         workspaceService.access(user, access.workspaceId());
         TeachingAgentTools tools = new TeachingAgentTools(readOnlyService, context);
         long startedAt = System.nanoTime();
-        String webSection = webContext(request.message(), sessionId);
+        String webSection = webContext(request.message(), sessionId, user, access.workspaceId());
         String userPrompt = """
                  预设学习主题：%s
                  用户水平：%s
@@ -377,7 +425,7 @@ public class TeachingAgentService {
         workspaceService.access(user, access.workspaceId());
         TeachingAgentTools tools = new TeachingAgentTools(readOnlyService, context);
         long startedAt = System.nanoTime();
-        String webSection = webContext(request.message(), sessionId);
+        String webSection = webContext(request.message(), sessionId, user, access.workspaceId());
         String userPrompt = """
                  预设学习主题：%s
                  用户水平：%s

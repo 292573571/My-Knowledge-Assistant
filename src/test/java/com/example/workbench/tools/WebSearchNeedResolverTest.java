@@ -2,6 +2,7 @@ package com.example.workbench.tools;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /** 联网判定收敛到单一工具后，RAG 与教学模式共用这些边界。 */
@@ -41,5 +42,31 @@ class WebSearchNeedResolverTest {
         assertThat(WebSearchNeedResolver.freshnessFor("刚刚发布的消息")).isEqualTo(SearchFreshness.DAY);
         assertThat(WebSearchNeedResolver.freshnessFor("最新的股价")).isEqualTo(SearchFreshness.WEEK);
         assertThat(WebSearchNeedResolver.freshnessFor("财报怎么看")).isEqualTo(SearchFreshness.WEEK);
+    }
+
+    @Test
+    void followUpBorrowsFreshQuestionFromHistory() {
+        // 纯追问本身不含实体，借用上一轮真正含时效信息的问题作为搜索词。
+        String effective = WebSearchNeedResolver.effectiveQuestion(
+                "还有吗", List.of("春兴精工最近怎么样", "它是什么时候成立的"));
+        assertThat(effective).isEqualTo("春兴精工最近怎么样");
+        assertThat(WebSearchNeedResolver.needsFreshWebInfo(effective)).isTrue();
+    }
+
+    @Test
+    void followUpWithoutFreshHistoryStaysAsIs() {
+        // 历史里没有时效问题，或追问本来就可能自带时效信息时，不改变问题。
+        assertThat(WebSearchNeedResolver.effectiveQuestion(
+                "还有吗", List.of("这段代码怎么优化", "Java 内存模型是什么"))).isEqualTo("还有吗");
+        assertThat(WebSearchNeedResolver.effectiveQuestion("今天的热点新闻", List.of("还有吗")))
+                .isEqualTo("今天的热点新闻");
+        assertThat(WebSearchNeedResolver.effectiveQuestion("还有吗", List.of())).isEqualTo("还有吗");
+    }
+
+    @Test
+    void nonFollowUpQuestionNeverBorrowsHistory() {
+        // 有实义的非追问即使不触发联网，也不能借用历史，避免把无关问题带去联网。
+        assertThat(WebSearchNeedResolver.effectiveQuestion(
+                "讲讲 Java 集合", List.of("春兴精工最近怎么样"))).isEqualTo("讲讲 Java 集合");
     }
 }

@@ -12,7 +12,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.example.workbench.auth.AppUser;
+import com.example.workbench.conversation.ConversationContextStore;
 import com.example.workbench.learning.LearningRecordService;
+import com.example.workbench.memory.ChatMessage;
 import com.example.workbench.modelconfig.ModelClientFactory;
 import com.example.workbench.modelconfig.ModelConfigContext;
 import com.example.workbench.modelconfig.ModelConfigService;
@@ -122,5 +124,41 @@ class TeachingAgentWebSearchTest {
 
         assertThat(result.answer()).isEqualTo("讲解正文");
         assertThat(service().webContext("春兴精工最近怎么样", "lesson-3")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("纯追问借用上一轮时效问题联网，搜索词是历史问题而非「还有吗」")
+    void followUpBorrowsPreviousFreshQuestion() {
+        ConversationContextStore store = mock(ConversationContextStore.class);
+        when(store.recent(any(), eq("workspace-a"), eq("lesson-4"), org.mockito.ArgumentMatchers.anyInt()))
+                .thenReturn(List.of(
+                        new ChatMessage("user", "春兴精工最近怎么样"),
+                        new ChatMessage("assistant", "好的，我来分析一下。")));
+        TeachingAgentService withStore = new TeachingAgentService(chatClient, readOnlyService, checkService,
+                learningRecordService, new ObjectMapper(), workspaceService,
+                modelConfigContext, modelConfigService, modelClientFactory, store);
+        withStore.setWebSearchService(webSearchService);
+        when(webSearchService.search(anyString(), any())).thenReturn(List.of(
+                new WebSearchResult("春兴精工最新公告", "https://example.com/cxjg", "近期公告摘要")));
+
+        String webSection = withStore.webContext("还有吗", "lesson-4", user, "workspace-a");
+
+        assertThat(webSection).contains("<<<BEGIN_UNTRUSTED_WEB_RESULT>>>").contains("春兴精工最新公告");
+        verify(webSearchService).search(eq("春兴精工最近怎么样"), eq(SearchFreshness.WEEK));
+    }
+
+    @Test
+    @DisplayName("追问但历史无时效问题时保持不联网")
+    void followUpWithNoFreshHistoryDoesNotSearch() {
+        ConversationContextStore store = mock(ConversationContextStore.class);
+        when(store.recent(any(), eq("workspace-a"), eq("lesson-5"), org.mockito.ArgumentMatchers.anyInt()))
+                .thenReturn(List.of(new ChatMessage("user", "这段代码怎么优化")));
+        TeachingAgentService withStore = new TeachingAgentService(chatClient, readOnlyService, checkService,
+                learningRecordService, new ObjectMapper(), workspaceService,
+                modelConfigContext, modelConfigService, modelClientFactory, store);
+        withStore.setWebSearchService(webSearchService);
+
+        assertThat(withStore.webContext("还有吗", "lesson-5", user, "workspace-a")).isEmpty();
+        verify(webSearchService, never()).search(anyString(), any());
     }
 }
