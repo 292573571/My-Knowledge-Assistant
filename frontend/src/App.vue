@@ -17,6 +17,7 @@ const ConfirmDialog = defineAsyncComponent(() => import('./components/ConfirmDia
 const WorkspaceManager = defineAsyncComponent(() => import('./components/WorkspaceManager.vue'))
 const UserManagement = defineAsyncComponent(() => import('./components/UserManagement.vue'))
 const SystemMaintenance = defineAsyncComponent(() => import('./components/SystemMaintenance.vue'))
+const FeedbackReview = defineAsyncComponent(() => import('./components/FeedbackReview.vue'))
 const SupportAgentPanel = defineAsyncComponent(() => import('./components/SupportAgentPanel.vue'))
 
 const currentUser = ref(null)
@@ -76,7 +77,7 @@ let revealObserver = null
 let revealMutationObserver = null
 
 // 'graph' 已并入 knowledge 的 Wiki 视图，不再是独立导航项（旧链接在 readUrlState 里兼容）
-const navigableSections = new Set(['home', 'assistant', 'records', 'knowledge', 'users', 'maintenance', 'profile'])
+const navigableSections = new Set(['home', 'assistant', 'records', 'knowledge', 'users', 'maintenance', 'feedback', 'profile'])
 
 function readUrlState() {
   const params = new URLSearchParams(window.location.search)
@@ -95,7 +96,7 @@ function readUrlState() {
 }
 
 function canAccessSection(section, user) {
-  return !['users', 'maintenance'].includes(section)
+  return !['users', 'maintenance', 'feedback'].includes(section)
     || user?.systemRole === 'ADMIN'
     || user?.systemRole === 'SUPER_ADMIN'
 }
@@ -425,6 +426,10 @@ async function submitPasswordChange() {
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5 5L4 17l3 3 5.7-5.7a4 4 0 0 0 5-5l-2.2 2.2-3-3 2.2-2.2Z"/></svg>
             <span>系统维护</span>
           </button>
+          <button v-if="currentUser.systemRole === 'ADMIN' || currentUser.systemRole === 'SUPER_ADMIN'" :class="{ active: activeSection === 'feedback' }" type="button" @click="navigateTo('feedback')">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v9a1.5 1.5 0 0 1-1.5 1.5H10l-4 4v-4H5.5A1.5 1.5 0 0 1 4 14.5z"/><path d="M8.5 8.5h7M8.5 11.5h4"/></svg>
+            <span>用户反馈</span>
+          </button>
           </nav>
         <div class="portal-user-tools">
           <GlobalSearch @navigate="onSearchNavigate" />
@@ -479,6 +484,7 @@ async function submitPasswordChange() {
        <LearningRecords v-if="activeSection === 'records'" :key="`records-${activeWorkspaceId}`" :workspace="workspaces.find(item => item.id === activeWorkspaceId)" />
       <UserManagement v-else-if="activeSection === 'users'" :current-user="currentUser" />
        <SystemMaintenance v-else-if="activeSection === 'maintenance'" :key="`maintenance-${activeWorkspaceId}`" :workspace="workspaces.find(item => item.id === activeWorkspaceId)" :current-user="currentUser" />
+       <FeedbackReview v-else-if="activeSection === 'feedback'" :key="`feedback-${activeWorkspaceId}`" :workspace="workspaces.find(item => item.id === activeWorkspaceId)" :current-user="currentUser" />
       <template v-else-if="activeSection === 'knowledge'">
         <div class="knowledge-shell">
           <div class="knowledge-tabs" role="tablist" aria-label="知识库子视图">
