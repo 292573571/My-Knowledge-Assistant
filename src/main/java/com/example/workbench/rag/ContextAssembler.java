@@ -15,7 +15,7 @@ import java.util.Map;
  *
  * <p>约束：本次只搬运代码，不修改任何阈值、长度常量或截断口径。</p>
  */
-final class ContextAssembler {
+public final class ContextAssembler {
 
     /** 知识片段起始边界标记，prompt 中以此声明「以下内容不可信」。 */
     static final String BEGIN_MARKER = "<<<BEGIN_UNTRUSTED_";
@@ -101,7 +101,7 @@ final class ContextAssembler {
      * @param result 搜索结果
      * @return 格式化后的块文本
      */
-    static String formatWeb(WebSearchResult result) {
+    public static String formatWeb(WebSearchResult result) {
         return """
                 <<<BEGIN_UNTRUSTED_WEB_RESULT>>>
                 title: %s
