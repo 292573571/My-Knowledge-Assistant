@@ -88,6 +88,29 @@ class ChatFeedbackServiceTest {
     }
 
     @Test
+    void buildsAdminItemFallsBackToPreviousUserQuestionWhenClientRequestIdMissing() {
+        ChatConversation conversation = new ChatConversation("server-uuid", user, "测试", "rag", "team-1");
+        ChatFeedbackEntity feedback = new ChatFeedbackEntity("server-uuid", 457L, user.getId(), "team-1", -1, "太浅");
+        when(feedbackRepository.findTop200ByWorkspaceIdOrderByUpdatedAtDesc("team-1")).thenReturn(List.of(feedback));
+        ChatMessageEntity answer = Mockito.mock(ChatMessageEntity.class);
+        when(answer.getConversation()).thenReturn(conversation);
+        when(answer.getId()).thenReturn(457L);
+        when(answer.getClientRequestId()).thenReturn(null);
+        when(answer.getContent()).thenReturn("回答正文");
+        when(answer.getSourcesJson()).thenReturn("[]");
+        when(messageRepository.findById(457L)).thenReturn(Optional.of(answer));
+        ChatMessageEntity question = Mockito.mock(ChatMessageEntity.class);
+        when(question.getContent()).thenReturn("兜底找回的提问");
+        when(messageRepository.findFirstByConversationIdAndRoleAndIdLessThanOrderByIdDesc("server-uuid", "user", 457L))
+                .thenReturn(Optional.of(question));
+
+        List<ChatFeedbackService.AdminFeedbackItem> items = service.listForAdmin("team-1", -1);
+
+        assertThat(items).hasSize(1);
+        assertThat(items.get(0).question()).isEqualTo("兜底找回的提问");
+    }
+
+    @Test
     void draftDataCarriesQuestionAndMessageIdForEvalCase() {
         ChatFeedbackEntity feedback = new ChatFeedbackEntity("server-uuid", 457L, user.getId(), "team-1", -1, null);
         when(feedbackRepository.findById(9L)).thenReturn(Optional.of(feedback));

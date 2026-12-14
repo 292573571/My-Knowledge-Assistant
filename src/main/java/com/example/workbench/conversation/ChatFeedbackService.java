@@ -79,16 +79,7 @@ public class ChatFeedbackService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "反馈不存在"));
         ChatMessageEntity answer = messageRepository.findById(feedback.getMessageId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "原消息不存在"));
-        // 用户消息与助手消息共用 clientRequestId，用它找回原提问。
-        String question = "";
-        if (answer.getClientRequestId() != null) {
-            question = messageRepository
-                    .findByConversationIdAndClientRequestIdAndRole(answer.getConversation().getId(),
-                            answer.getClientRequestId(), "user")
-                    .map(msg -> msg.getContent() == null ? "" : msg.getContent())
-                    .orElse("");
-        }
-        return new FeedbackDraftData(feedback.getId(), feedback.getMessageId(), question, answer.getContent(),
+        return new FeedbackDraftData(feedback.getId(), feedback.getMessageId(), resolveQuestion(answer), answer.getContent(),
                 sourceFileNames(answer.getSourcesJson()));
     }
 
@@ -101,16 +92,28 @@ public class ChatFeedbackService {
             ChatMessageEntity entity = message.get();
             answer = entity.getContent() == null ? "" : entity.getContent();
             sourceFiles = sourceFileNames(entity.getSourcesJson());
-            if (entity.getClientRequestId() != null) {
-                question = messageRepository
-                        .findByConversationIdAndClientRequestIdAndRole(entity.getConversation().getId(),
-                                entity.getClientRequestId(), "user")
-                        .map(msg -> msg.getContent() == null ? "" : msg.getContent())
-                        .orElse("");
-            }
+            question = resolveQuestion(entity);
         }
         return new AdminFeedbackItem(feedback.getId(), feedback.getMessageId(), feedback.getRating(),
                 feedback.getReason(), question, answer, sourceFiles, feedback.getUpdatedAt().toString());
+    }
+
+    private String resolveQuestion(ChatMessageEntity answer) {
+        String conversationId = answer.getConversation() == null ? null : answer.getConversation().getId();
+        if (conversationId == null) return "";
+        if (answer.getClientRequestId() != null) {
+            Optional<String> byRequest = messageRepository
+                    .findByConversationIdAndClientRequestIdAndRole(conversationId, answer.getClientRequestId(), "user")
+                    .map(msg -> msg.getContent() == null ? "" : msg.getContent());
+            if (byRequest.isPresent()) return byRequest.get();
+        }
+        if (answer.getId() != null) {
+            return messageRepository
+                    .findFirstByConversationIdAndRoleAndIdLessThanOrderByIdDesc(conversationId, "user", answer.getId())
+                    .map(msg -> msg.getContent() == null ? "" : msg.getContent())
+                    .orElse("");
+        }
+        return "";
     }
 
     private List<String> sourceFileNames(String sourcesJson) {

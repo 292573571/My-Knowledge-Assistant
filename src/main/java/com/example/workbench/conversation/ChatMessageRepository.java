@@ -18,6 +18,9 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessageEntity, 
     Optional<ChatMessageEntity> findByConversationIdAndClientRequestIdAndRole(
             String conversationId, String clientRequestId, String role);
 
+    Optional<ChatMessageEntity> findFirstByConversationIdAndRoleAndIdLessThanOrderByIdDesc(
+            String conversationId, String role, Long id);
+
     @Modifying
     @Transactional
     @Query(value = """
