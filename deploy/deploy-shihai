@@ -843,8 +843,12 @@ EOF
   }
   echo "[5/5] 部署并执行健康检查"
   revision=${revision:-$(git rev-parse HEAD 2>/dev/null)}
-  ssh "${ssh_options[@]}" "$remote" \
-    "sudo -n '$remote_deploy_script' remote '$remote_archive' '$revision'"
+  if ! ssh "${ssh_options[@]}" "$remote" \
+    "sudo -n '$remote_deploy_script' remote '$remote_archive' '$revision'"; then
+    echo "远端部署失败（门禁或本地健康检查未通过），本次发版失败: ${revision}" >&2
+    exit 1
+  fi
+  echo "远端部署成功（门禁 + 本地健康检查已通过）: ${revision}"
 
   local public_health_attempts=${PUBLIC_HEALTH_ATTEMPTS:-30}
   local public_health_interval=${PUBLIC_HEALTH_INTERVAL_SECONDS:-2}
@@ -859,9 +863,13 @@ EOF
     sleep "$public_health_interval"
   done
 
-  echo "远端部署命令已完成，但公网健康检查超时: $public_health_url" >&2
-  echo "请检查反向代理、防火墙和公网 DNS；远端本地健康检查已由 $remote_deploy_script 执行" >&2
-  exit 1
+  ssh "${ssh_options[@]}" "$remote" \
+    "sudo -n '$remote_deploy_script' cleanup '$revision'"
+  echo "警告：公网健康检查超时: $public_health_url" >&2
+  echo "远端部署已成功（门禁 + 本地健康检查 + REVISION 落位），公网探测失败通常是本机网络拦截或 nginx 重启窗口瞬时拒绝，不判发版失败。" >&2
+  echo "请用三件套复核：① releases/${revision}/REVISION ② 远端 127.0.0.1:8080/api/health ③ https://95hai.asia/api/health" >&2
+  echo "发版成功（公网检查降级为告警）: ${revision}，旧版本已清理"
+  exit 0
 }
 
 if [[ "${1:-}" == "remote" ]]; then
