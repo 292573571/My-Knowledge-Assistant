@@ -7,6 +7,8 @@ import { fetchLogs, clearLogs, fetchAuditEvents, purgeAuditEvents } from '../api
 import { fetchDocuments, fetchDocumentTasks, ingestDocument, ingestDocuments, rebuildDocuments, syncDocuments } from '../api/documentApi'
 import ConfirmDialog from './ConfirmDialog.vue'
 import RetrievalDebug from './RetrievalDebug.vue'
+import FeedbackReview from './FeedbackReview.vue'
+import UserManagement from './UserManagement.vue'
 import ToastContainer from './ToastContainer.vue'
 
 const toast = ref(null)
@@ -15,8 +17,10 @@ function notifySuccess(msg) { toast.value?.success(msg) }
 
 const props = defineProps({
   workspace: { type: Object, default: null },
-  currentUser: { type: Object, default: null }
+  currentUser: { type: Object, default: null },
+  initialTool: { type: String, default: 'maintenance' }
 })
+const emit = defineEmits(['tool-change'])
 
 const documents = ref([])
 const inputPath = ref('')
@@ -24,7 +28,7 @@ const busyAction = ref('')
 const error = ref('')
 const result = ref(null)
 const pendingAction = ref('')
-const activeTool = ref('maintenance')
+const activeTool = ref(props.initialTool || 'maintenance')
 const activeLogView = ref('runtime')
 const documentTasks = ref([])
 const taskStatusOpen = ref(false)
@@ -117,6 +121,12 @@ function toggleLogAutoRefresh() {
 }
 
 watch([logLevel, logKeyword, logHours], () => { logPage.value = 0; loadLogs() })
+
+// 管理后台 tab 与 URL 双向同步：内部切换通知父级写 URL；父级（旧链接/前进后退）变更反向同步
+watch(activeTool, (value) => { emit('tool-change', value) })
+watch(() => props.initialTool, (value) => {
+  if (value && value !== activeTool.value) activeTool.value = value
+})
 
 function logLevelClass(level) {
   if (level === 'ERROR') return 'error'
@@ -493,10 +503,10 @@ async function handleTestModel(model) {
     <section class="maintenance-hero" data-reveal>
       <div>
         <p class="records-badge">管理员工具</p>
-        <h1>系统维护</h1>
-        <p>集中处理资料迁移、索引同步和故障恢复。后续系统级工具将在此页面持续扩展。</p>
+        <h1>管理后台</h1>
+        <p>集中处理资料迁移、索引同步、故障恢复，以及用户反馈与用户账号管理。</p>
       </div>
-      <div class="maintenance-scope">
+      <div v-if="activeTool !== 'users'" class="maintenance-scope">
         <span>当前维护范围</span>
         <strong>{{ workspaceName }}</strong>
         <small>{{ workspaceTypeLabel }} · {{ documents.length }} 个文档 · {{ totalChunks }} 个分块</small>
@@ -519,6 +529,14 @@ async function handleTestModel(model) {
       <button type="button" :aria-pressed="activeTool === 'logs'" :class="{ active: activeTool === 'logs' }" @click="activeTool = 'logs'; activeLogView = 'runtime'; loadLogs()">
          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/></svg>
          日志中心
+      </button>
+      <button type="button" :aria-pressed="activeTool === 'feedback'" :class="{ active: activeTool === 'feedback' }" @click="activeTool = 'feedback'">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v9a1.5 1.5 0 0 1-1.5 1.5H10l-4 4v-4H5.5A1.5 1.5 0 0 1 4 14.5z"/><path d="M8.5 8.5h7M8.5 11.5h4"/></svg>
+        用户反馈
+      </button>
+      <button type="button" :aria-pressed="activeTool === 'users'" :class="{ active: activeTool === 'users' }" @click="activeTool = 'users'">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0M16 7.5a2.5 2.5 0 0 1 0 5M17 15a4 4 0 0 1 3.5 4"/></svg>
+        用户管理
       </button>
     </nav>
 
@@ -752,6 +770,10 @@ async function handleTestModel(model) {
         </div>
       </div>
     </section>
+
+    <FeedbackReview v-else-if="activeTool === 'feedback'" embedded :workspace="workspace" :current-user="currentUser" />
+
+    <UserManagement v-else-if="activeTool === 'users'" embedded :current-user="currentUser" />
 
     <ConfirmDialog v-if="pendingAction || confirmTarget" v-bind="confirmation" :busy="Boolean(busyAction) || auditPurging || poolSaving" @confirm="confirmDialogAction" @cancel="cancelDialog" />
 

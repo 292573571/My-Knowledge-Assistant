@@ -4,7 +4,8 @@ import { createEvalCaseFromFeedback, fetchAdminFeedback } from '../api/chatFeedb
 
 const props = defineProps({
   workspace: { type: Object, default: null },
-  currentUser: { type: Object, default: null }
+  currentUser: { type: Object, default: null },
+  embedded: { type: Boolean, default: false }
 })
 
 const feedbacks = ref([])
@@ -79,8 +80,8 @@ function truncate(value, max = 160) {
 </script>
 
 <template>
-  <main class="feedback-dashboard">
-    <section class="feedback-hero" data-reveal>
+  <main class="feedback-dashboard" :class="{ 'is-embedded': embedded }">
+    <section v-if="!embedded" class="feedback-hero" data-reveal>
       <div>
         <p class="records-badge">知识闭环</p>
         <h1>用户反馈</h1>

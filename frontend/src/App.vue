@@ -15,9 +15,7 @@ const WikiPages = defineAsyncComponent(() => import('./components/WikiPages.vue'
 const UserProfile = defineAsyncComponent(() => import('./components/UserProfile.vue'))
 const ConfirmDialog = defineAsyncComponent(() => import('./components/ConfirmDialog.vue'))
 const WorkspaceManager = defineAsyncComponent(() => import('./components/WorkspaceManager.vue'))
-const UserManagement = defineAsyncComponent(() => import('./components/UserManagement.vue'))
 const SystemMaintenance = defineAsyncComponent(() => import('./components/SystemMaintenance.vue'))
-const FeedbackReview = defineAsyncComponent(() => import('./components/FeedbackReview.vue'))
 const SupportAgentPanel = defineAsyncComponent(() => import('./components/SupportAgentPanel.vue'))
 
 const currentUser = ref(null)
@@ -28,6 +26,8 @@ const authOpen = ref(false)
 const activeSection = ref('home')
 // 知识库内部子视图: 'docs'=文档库(上传文件), 'wiki'=知识笔记(写 markdown)
 const knowledgeTab = ref('docs')
+// 管理后台内部 tab（合并后的用户反馈/用户管理），旧 section 链接会归一化到这里
+const maintTool = ref('maintenance')
 // 全局搜索直达：目标 wiki 页 / 文档（子组件打开后清空，保证同一目标可重复跳转）
 const wikiOpenPageId = ref(null)
 const docsOpenDocumentId = ref(null)
@@ -77,7 +77,8 @@ let revealObserver = null
 let revealMutationObserver = null
 
 // 'graph' 已并入 knowledge 的 Wiki 视图，不再是独立导航项（旧链接在 readUrlState 里兼容）
-const navigableSections = new Set(['home', 'assistant', 'records', 'knowledge', 'users', 'maintenance', 'feedback', 'profile'])
+// 'users' / 'feedback' 已并入 maintenance（管理后台），旧链接在 readUrlState 里归一化到对应 tab
+const navigableSections = new Set(['home', 'assistant', 'records', 'knowledge', 'maintenance', 'profile'])
 
 function readUrlState() {
   const params = new URLSearchParams(window.location.search)
@@ -87,16 +88,21 @@ function readUrlState() {
   if (section === 'wiki') { section = 'knowledge'; tab = 'wiki' }
   // 兼容旧链接：知识图谱以前是独立导航项 ?section=graph
   if (section === 'graph') { section = 'knowledge'; tab = 'wiki'; view = 'graph' }
+  // 兼容旧链接：用户反馈 / 用户管理现在是「管理后台」内的 tab
+  let tool = params.get('tool') || ''
+  if (section === 'users') { section = 'maintenance'; tool = 'users' }
+  else if (section === 'feedback') { section = 'maintenance'; tool = 'feedback' }
   return {
     section: navigableSections.has(section) ? section : 'home',
     tab,
     view,
+    tool,
     workspaceId: params.get('workspace') || ''
   }
 }
 
 function canAccessSection(section, user) {
-  return !['users', 'maintenance', 'feedback'].includes(section)
+  return section !== 'maintenance'
     || user?.systemRole === 'ADMIN'
     || user?.systemRole === 'SUPER_ADMIN'
 }
@@ -111,6 +117,11 @@ function syncUrlState({ replace = false } = {}) {
   } else {
     url.searchParams.delete('tab')
     url.searchParams.delete('view')
+  }
+  if (activeSection.value === 'maintenance' && maintTool.value && maintTool.value !== 'maintenance') {
+    url.searchParams.set('tool', maintTool.value)
+  } else {
+    url.searchParams.delete('tool')
   }
   if (activeWorkspaceId.value) url.searchParams.set('workspace', activeWorkspaceId.value)
   else url.searchParams.delete('workspace')
@@ -127,6 +138,9 @@ function applyUrlState() {
   if (state.section === 'knowledge') {
     knowledgeTab.value = state.tab || 'docs'
     wikiView.value = state.view || 'pages'
+  }
+  if (state.section === 'maintenance') {
+    maintTool.value = state.tool || 'maintenance'
   }
   const workspace = workspaces.value.find(item => item.id === state.workspaceId)
   if (workspace) {
@@ -346,6 +360,10 @@ function navigateTo(section, tab) {
     if (section === 'knowledge' && tab) {
       knowledgeTab.value = tab === 'wiki' ? 'wiki' : 'docs'
     }
+    // 管理员入口直达管理后台的指定 tab（maintenance / feedback / users 等）
+    if (section === 'maintenance') {
+      maintTool.value = tab || 'maintenance'
+    }
     activeSection.value = section
     mobileNavOpen.value = false
     syncUrlState()
@@ -418,17 +436,9 @@ async function submitPasswordChange() {
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5 12 3l8 3.5-8 3.5-8-3.5Z"/><path d="m6 9.5 6 2.7 6-2.7M6 13l6 2.7 6-2.7M6 16.5l6 2.7 6-2.7"/></svg>
             <span>知识库</span>
           </button>
-          <button v-if="currentUser.systemRole === 'ADMIN' || currentUser.systemRole === 'SUPER_ADMIN'" :class="{ active: activeSection === 'users' }" type="button" @click="navigateTo('users')">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0M16 7.5a2.5 2.5 0 0 1 0 5M17 15a4 4 0 0 1 3.5 4"/></svg>
-            <span>用户管理</span>
-          </button>
           <button v-if="currentUser.systemRole === 'ADMIN' || currentUser.systemRole === 'SUPER_ADMIN'" :class="{ active: activeSection === 'maintenance' }" type="button" @click="navigateTo('maintenance')">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5 5L4 17l3 3 5.7-5.7a4 4 0 0 0 5-5l-2.2 2.2-3-3 2.2-2.2Z"/></svg>
-            <span>系统维护</span>
-          </button>
-          <button v-if="currentUser.systemRole === 'ADMIN' || currentUser.systemRole === 'SUPER_ADMIN'" :class="{ active: activeSection === 'feedback' }" type="button" @click="navigateTo('feedback')">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v9a1.5 1.5 0 0 1-1.5 1.5H10l-4 4v-4H5.5A1.5 1.5 0 0 1 4 14.5z"/><path d="M8.5 8.5h7M8.5 11.5h4"/></svg>
-            <span>用户反馈</span>
+            <span>管理后台</span>
           </button>
           </nav>
         <div class="portal-user-tools">
@@ -482,9 +492,7 @@ async function submitPasswordChange() {
       />
          <LearningAssistantPage v-if="assistantMounted" v-show="activeSection === 'assistant'" :key="`learning-${activeWorkspaceId}`" :workspace-id="activeWorkspaceId" :current-user="currentUser" :model-config-version="modelConfigVersion" @manage-models="modelConfigOpen = true" @wiki-draft-ready="onWikiDraftReady" />
        <LearningRecords v-if="activeSection === 'records'" :key="`records-${activeWorkspaceId}`" :workspace="workspaces.find(item => item.id === activeWorkspaceId)" />
-      <UserManagement v-else-if="activeSection === 'users'" :current-user="currentUser" />
-       <SystemMaintenance v-else-if="activeSection === 'maintenance'" :key="`maintenance-${activeWorkspaceId}`" :workspace="workspaces.find(item => item.id === activeWorkspaceId)" :current-user="currentUser" />
-       <FeedbackReview v-else-if="activeSection === 'feedback'" :key="`feedback-${activeWorkspaceId}`" :workspace="workspaces.find(item => item.id === activeWorkspaceId)" :current-user="currentUser" />
+       <SystemMaintenance v-else-if="activeSection === 'maintenance'" :key="`maintenance-${activeWorkspaceId}`" :workspace="workspaces.find(item => item.id === activeWorkspaceId)" :current-user="currentUser" :initial-tool="maintTool" @tool-change="maintTool = $event" />
       <template v-else-if="activeSection === 'knowledge'">
         <div class="knowledge-shell">
           <div class="knowledge-tabs" role="tablist" aria-label="知识库子视图">

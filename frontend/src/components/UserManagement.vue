@@ -3,7 +3,8 @@ import { computed, onMounted, ref } from 'vue'
 import { fetchAdminUsers, updateUserSystemRole } from '../api/adminUserApi'
 
 const props = defineProps({
-  currentUser: { type: Object, required: true }
+  currentUser: { type: Object, required: true },
+  embedded: { type: Boolean, default: false }
 })
 
 const users = ref([])
@@ -65,8 +66,8 @@ function formatTime(value) {
 </script>
 
 <template>
-  <main class="user-management-dashboard">
-    <section class="user-management-hero" data-reveal>
+  <main class="user-management-dashboard" :class="{ 'is-embedded': embedded }">
+    <section v-if="!embedded" class="user-management-hero" data-reveal>
       <div>
         <p class="records-badge">系统管理</p>
         <h1>用户管理</h1>
