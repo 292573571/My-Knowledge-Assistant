@@ -2,6 +2,7 @@ package com.example.workbench.rag;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import reactor.core.Disposable;
@@ -62,6 +63,20 @@ final class StreamRefusalGuard {
     }
 
     /**
+     * 联网链路专用拒答判定：模型拿到搜索结果后仍以合规为由整体拒答时（如个股/投资分析），
+     * 拒答话术可能超过 {@link #MAX_LENGTH}，故只检查开头 {@link #HEAD_LENGTH} 是否命中模板词，
+     * 不受总长上限约束。仅限联网结果已就位、兜底会退回搜索摘要的场景使用，避免误伤正常长回答。
+     */
+    static boolean isPoliteRefusalForWeb(String answer) {
+        if (answer == null || answer.isBlank()) {
+            return false;
+        }
+        String stripped = answer.strip();
+        String head = stripped.substring(0, Math.min(stripped.length(), HEAD_LENGTH));
+        return MARKERS.stream().anyMatch(head::contains);
+    }
+
+    /**
      * 给流挂上守卫：命中拒绝模板词时切断原流、下发联网搜索流，并同步替换响应的来源与路由。
      *
      * @param source         原始流
@@ -74,6 +89,21 @@ final class StreamRefusalGuard {
             Flux<String> source,
             RagStreamResponse response,
             String conversationId,
+            Supplier<RagStreamResponse> webFallback,
+            Logger log
+    ) {
+        arm(source, response, conversationId, StreamRefusalGuard::isPoliteRefusal, webFallback, log);
+    }
+
+    /**
+     * 可注入拒答判定器的守卫：本地链路用默认的严格判定，联网链路用
+     * {@link #isPoliteRefusalForWeb}（不受总长上限约束）。其余语义与默认重载一致。
+     */
+    static void arm(
+            Flux<String> source,
+            RagStreamResponse response,
+            String conversationId,
+            Predicate<String> refusalDetector,
             Supplier<RagStreamResponse> webFallback,
             Logger log
     ) {
@@ -97,7 +127,7 @@ final class StreamRefusalGuard {
                             return;
                         }
                         resolved[0] = true;
-                        if (!isPoliteRefusal(probe.toString())) {
+                        if (!refusalDetector.test(probe.toString())) {
                             for (String t : probeBuffer) {
                                 sink.next(t);
                             }
@@ -135,7 +165,7 @@ final class StreamRefusalGuard {
                         }
                         // 流完成但 probe 不足，做最终判定
                         resolved[0] = true;
-                        if (!isPoliteRefusal(probe.toString())) {
+                        if (!refusalDetector.test(probe.toString())) {
                             for (String t : probeBuffer) {
                                 sink.next(t);
                             }

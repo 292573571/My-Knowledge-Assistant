@@ -96,6 +96,38 @@ class RagServiceStreamWebSearchTest {
     }
 
     @Test
+    void webAnswerWithLongComplianceRefusalFallsBackToSearchSnippet() {
+        VectorStore vectorStore = Mockito.mock(VectorStore.class);
+        LocalChatClient chatClient = Mockito.mock(LocalChatClient.class);
+        WebSearchService webSearchService = Mockito.mock(WebSearchService.class);
+        when(webSearchService.search(Mockito.anyString(), Mockito.any())).thenReturn(List.of(
+                new WebSearchResult("朗迪集团三季度报告", "https://example.com/ldjt", "朗迪集团三季度营收与净利润摘要")
+        ));
+        String longRefusal = "抱歉，我无法直接提供朗迪集团（股票代码可能是 603726）的投资分析建议。"
+                + "如果你需要分析这支股票，通常需要查看公司最新财报、行业景气度和公司主营业务、"
+                + "近期公告和机构研报、龙虎榜和资金流向等行情数据。"
+                + "这些实时数据和完整研报，建议你通过正规金融信息渠道查询。"
+                + "我也可以在你提供具体数据片段的基础上帮你解释这些数据含义或梳理分析框架，"
+                + "但不能代替专业投顾给出买卖建议，也不对任何投资决策承担责任。"
+                + "投资有风险，请独立判断。";
+        assertThat(longRefusal.length()).isGreaterThan(StreamRefusalGuard.MAX_LENGTH);
+        when(chatClient.stream(Mockito.anyString(), Mockito.anyMap()))
+                .thenReturn(Flux.just(longRefusal));
+        RagService service = serviceWithWebSearch(vectorStore, chatClient, webSearchService, true);
+
+        RagStreamResponse response = service.stream(
+                new RagChatRequest("conversation-1", "你能帮我分析一下朗迪集团这支股票吗"));
+
+        String fullText = String.join("", response.tokens().collectList().block());
+        assertThat(fullText)
+                .contains("搜索到的公开信息摘要", "朗迪集团三季度营收与净利润摘要", "来自 Web")
+                .doesNotContain("投资有风险，请独立判断", "正规金融信息渠道查询");
+        assertThat(response.route()).isEqualTo(RagAnswerRoute.WEB_FALLBACK);
+        // 联网链路拒答兜底不重复发起搜索（search 只被业务链路调用一次）
+        verify(webSearchService, Mockito.times(1)).search(Mockito.anyString(), Mockito.any());
+    }
+
+    @Test
     void streamDoesNotTriggerWebFallbackWhenModelAnswerIsNormal() {
         VectorStore vectorStore = Mockito.mock(VectorStore.class);
         LocalChatClient chatClient = Mockito.mock(LocalChatClient.class);

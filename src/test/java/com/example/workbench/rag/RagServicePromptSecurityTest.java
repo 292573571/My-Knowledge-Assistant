@@ -54,6 +54,17 @@ class RagServicePromptSecurityTest {
     }
 
     @Test
+    void webPromptRequiresObjectiveAnalysisForStockQuestions() {
+        String prompt = service().buildWebPrompt("web context", "帮我分析一下朗迪集团这支股票");
+
+        assertThat(prompt)
+                .contains("个股、股票、投资、行情、财报")
+                .contains("必须基于搜索结果中的公开数据做客观整理与分析")
+                .contains("不得以缺少实时行情、无法给出投资建议")
+                .contains("不构成投资建议，投资有风险");
+    }
+
+    @Test
     void truncatedChunkStillHasExactlyOneClosedBoundary() {
         String context = service().buildContext(List.of(source("large", "知".repeat(5000))));
 

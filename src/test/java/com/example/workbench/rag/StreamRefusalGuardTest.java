@@ -39,6 +39,22 @@ class StreamRefusalGuardTest {
     }
 
     @Test
+    @DisplayName("联网专用判定：超过通用字数上限的合规拒答话术仍判为拒绝")
+    void webRuleDetectsLongComplianceRefusal() {
+        String answer = "抱歉，我无法直接提供朗迪集团（股票代码可能是 603726）的投资分析建议。"
+                + "如果你需要分析这支股票，通常需要查看：公司最新财报、行业景气度和公司主营业务、"
+                + "近期公告和机构研报、龙虎榜和资金流向等行情数据。"
+                + "这些实时数据和完整研报，建议你通过正规金融信息渠道查询。"
+                + "我也可以在你提供具体数据片段的基础上帮你解释这些数据含义或梳理分析框架，"
+                + "但不能代替专业投顾给出买卖建议，也不对任何投资决策承担责任。"
+                + "投资有风险，请独立判断。";
+
+        assertThat(answer.length()).isGreaterThan(StreamRefusalGuard.MAX_LENGTH);
+        assertThat(StreamRefusalGuard.isPoliteRefusal(answer)).isFalse();
+        assertThat(StreamRefusalGuard.isPoliteRefusalForWeb(answer)).isTrue();
+    }
+
+    @Test
     @DisplayName("正常回答不判为拒绝")
     void keepsNormalAnswer() {
         assertThat(StreamRefusalGuard.isPoliteRefusal("RAG 的核心流程是文档导入、切片、向量化、检索与生成。")).isFalse();

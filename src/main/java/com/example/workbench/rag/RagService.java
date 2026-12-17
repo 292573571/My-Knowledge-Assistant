@@ -870,7 +870,30 @@ public class RagService {
                 : chatClient.stream(prompt, history, Map.of(ConversationMemory.CONVERSATION_ID, conversationId));
         // 联网搜索得到的 URL 引用前端不展示（用户体验上意义不大、且博查摘要本身就够明确来源），
         // 但答案里的"来自 Web"字样仍由 prompt 保证，让用户知道答案来源是联网。
-        return new RagStreamResponse(flux, List.of(), RagAnswerRoute.WEB_FALLBACK);
+        // 模型拿到搜索结果后仍整体拒答（如个股投资建议的合规拒答，常超过通用判定的 200 字上限）时，
+        // 用联网专用判定兜底为搜索摘要整理，避免用户只拿到一句免责空话。
+        RagStreamResponse response = new RagStreamResponse(flux, List.of(), RagAnswerRoute.WEB_FALLBACK);
+        StreamRefusalGuard.arm(flux, response, conversationId,
+                StreamRefusalGuard::isPoliteRefusalForWeb,
+                () -> webSnippetFallbackResponse(webResults), log);
+        return response;
+    }
+
+    /** 联网链路拒答兜底：把已搜到的公开摘要整理成客观回答，不重复发起联网搜索。 */
+    private RagStreamResponse webSnippetFallbackResponse(List<WebSearchResult> webResults) {
+        String answer;
+        if (webResults.isEmpty()) {
+            answer = "抱歉，这次没有搜索到可用的公开信息，暂时无法给出相关分析。";
+        } else {
+            String snippets = webResults.stream()
+                    .map(WebSearchResult::snippet)
+                    .filter(s -> s != null && !s.isBlank())
+                    .distinct()
+                    .collect(Collectors.joining("\n\n"));
+            answer = "抱歉，模型未能基于搜索结果生成分析。以下是搜索到的公开信息摘要，仅供参考：\n\n"
+                    + snippets + "\n\n来自 Web";
+        }
+        return new RagStreamResponse(reactor.core.publisher.Flux.just(answer), List.of(), RagAnswerRoute.WEB_FALLBACK);
     }
 
     /**
